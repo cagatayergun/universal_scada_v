@@ -128,7 +128,7 @@
         try
         {
             var token = await LocalStorage.GetItemAsync<string>("authToken");
-            var hubUrl = "https://api.yilmaktelemetry.com/scadaHub";
+            var hubUrl = "https://malkanapi.malkanteknolojionline.com.tr/scadaHub";
 
             hubConnection = new HubConnectionBuilder()
                 .WithUrl(hubUrl, options =>

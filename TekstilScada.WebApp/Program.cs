@@ -86,7 +86,12 @@ builder.Services.AddHttpClient("WebApiClient", client =>
         ServerCertificateCustomValidationCallback = (message, cert, chain, errors) => true
     };
 });
-
+// EKLENECEK KISIM: @inject HttpClient kullanan AI ve diðer bileþenleri WebApiClient'a yönlendirir
+builder.Services.AddScoped(sp =>
+{
+    var httpClientFactory = sp.GetRequiredService<IHttpClientFactory>();
+    return httpClientFactory.CreateClient("WebApiClient");
+});
 // --- 6. Scada & Diðer Servisler ---
 // ?? DUZELTME 2: CS7036 hatasýný bitiren memoryCache parametresi çözüldü ve Constructor'a eklendi
 builder.Services.AddScoped<ScadaDataService>(sp =>

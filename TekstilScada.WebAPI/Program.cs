@@ -17,7 +17,8 @@ if (!string.IsNullOrEmpty(connectionString))
 
 builder.Services.AddScoped<TekstilScada.WebAPI.Repositories.CentralFactoryRepository>();
 builder.Services.AddScoped<TekstilScada.WebAPI.Repositories.CentralAuthRepository>();
-
+builder.Services.AddScoped<TekstilScada.WebAPI.Repositories.AiRepository>();
+builder.Services.AddHttpClient<TekstilScada.WebAPI.Services.VertexScadaOrchestrator>();
 // --- API ÖNBELLEK VE ARKA PLAN SERVÝSLERÝ ---
 builder.Services.AddMemoryCache(); // ?? API RAM Hafýza Altyapýsý
 builder.Services.AddHostedService<ApiDashboardCacheWarmerService>(); // ?? 7/24 Canlý Kalan API Önbellek Isýtýcýsý

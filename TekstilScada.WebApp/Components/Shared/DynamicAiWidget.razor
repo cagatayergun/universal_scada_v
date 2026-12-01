@@ -1,0 +1,108 @@
+﻿@using TekstilScada.Core.Models
+@using MudBlazor
+
+<MudPaper Elevation="2" Class="pa-4 mb-3" Style="border-radius: 12px;">
+    <div class="d-flex justify-space-between align-center mb-2">
+        <MudText Typo="Typo.subtitle1" Style="font-weight:600;">@Spec.Title</MudText>
+        <div>
+            @if (ShowPinButton && OnPinClicked.HasDelegate)
+            {
+                <MudTooltip Text="Dashboard'a Sabitle">
+                    <MudIconButton Icon="@Icons.Material.Filled.PushPin"
+                                   Size="Size.Small"
+                                   Color="Color.Primary"
+                                   OnClick="@(() => OnPinClicked.InvokeAsync(Spec))" />
+                </MudTooltip>
+            }
+            @if (ShowDeleteButton && OnDeleteClicked.HasDelegate)
+            {
+                <MudTooltip Text="Kartı Kaldır">
+                    <MudIconButton Icon="@Icons.Material.Filled.DeleteOutline"
+                                   Size="Size.Small"
+                                   Color="Color.Error"
+                                   OnClick="@(() => OnDeleteClicked.InvokeAsync())" />
+                </MudTooltip>
+            }
+        </div>
+    </div>
+
+    @if ((Spec.WidgetType == "bar" || Spec.WidgetType == "line") && Spec.Series?.Any() == true)
+    {
+        var chartType = Spec.WidgetType == "line" ? ChartType.Line : ChartType.Bar;
+        var labels = Spec.Series.First().Categories.ToArray();
+        var chartSeries = Spec.Series.Select(s => new ChartSeries
+        {
+            Name = s.Name,
+            Data = s.Values.ToArray()
+        }).ToList();
+
+        <MudChart ChartType="@chartType"
+                  ChartSeries="@chartSeries"
+                  XAxisLabels="@labels"
+                  Width="100%"
+                  Height="260px" />
+    }
+    else if (Spec.WidgetType == "pie" && Spec.Series?.Any() == true)
+    {
+        var first = Spec.Series.First();
+        <MudChart ChartType="ChartType.Pie"
+                  InputData="@first.Values.ToArray()"
+                  InputLabels="@first.Categories.ToArray()"
+                  Width="100%"
+                  Height="250px" />
+    }
+    else if (Spec.TableRows?.Any() == true)
+    {
+        var headers = Spec.TableRows.First().Keys.ToList();
+        <MudSimpleTable Dense="true" Hover="true" Striped="true" Style="overflow-x:auto;">
+            <thead>
+                <tr>
+                    @foreach (var h in headers)
+                    {
+                        <th>@h</th>
+                    }
+                </tr>
+            </thead>
+            <tbody>
+                @foreach (var row in Spec.TableRows)
+                {
+                    <tr>
+                        @foreach (var h in headers)
+                        {
+                            <td>@(row.TryGetValue(h, out var val) ? val?.ToString() : "")</td>
+                        }
+                    </tr>
+                }
+            </tbody>
+        </MudSimpleTable>
+    }
+    else if (Spec.Series?.Any() == true)
+    {
+        var first = Spec.Series.First();
+        <MudSimpleTable Dense="true" Hover="true" Striped="true">
+            <thead>
+                <tr>
+                    <th>@Spec.XAxisLabel</th>
+                    <th>@Spec.YAxisLabel</th>
+                </tr>
+            </thead>
+            <tbody>
+                @for (int i = 0; i < first.Categories.Count; i++)
+                {
+                    <tr>
+                        <td>@first.Categories[i]</td>
+                        <td>@(i < first.Values.Count ? first.Values[i].ToString("N2") : "-")</td>
+                    </tr>
+                }
+            </tbody>
+        </MudSimpleTable>
+    }
+</MudPaper>
+
+@code {
+    [Parameter, EditorRequired] public AiWidgetSpec Spec { get; set; } = new();
+    [Parameter] public bool ShowPinButton { get; set; } = false;
+    [Parameter] public bool ShowDeleteButton { get; set; } = false;
+    [Parameter] public EventCallback<AiWidgetSpec> OnPinClicked { get; set; }
+    [Parameter] public EventCallback OnDeleteClicked { get; set; }
+}

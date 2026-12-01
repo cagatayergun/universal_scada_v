@@ -1,0 +1,256 @@
+﻿@using System.Net.Http.Json
+@using System.Net.Http.Headers
+@using System.Globalization
+@using Blazored.LocalStorage
+@using TekstilScada.Core.Models
+@using TekstilScada.WebApp.Services
+@inject IHttpClientFactory HttpClientFactory
+@inject ILocalStorageService LocalStorage
+@inject ScadaDataService ScadaService
+@inject ISnackbar Snackbar
+<div class="d-flex flex-column pa-3" style="height: 100%;">
+    <div class="d-flex justify-space-between align-center pb-2" style="border-bottom: 1px solid #e0e0e0;">
+        <div class="d-flex align-center gap-2">
+            <MudIcon Icon="@Icons.Material.Filled.AutoAwesome" Color="Color.Primary" />
+            <MudText Typo="Typo.h6">SCADA AI Analiz</MudText>
+        </div>
+        <div>
+            <MudTooltip Text="Yeni Sohbet">
+                <MudIconButton Icon="@Icons.Material.Filled.AddComment" Size="Size.Small" OnClick="StartNewChat" />
+            </MudTooltip>
+            <MudIconButton Icon="@Icons.Material.Filled.Close" Size="Size.Small" OnClick="OnClose" />
+        </div>
+    </div>
+
+    @if (_conversations.Any())
+    {
+        <MudSelect T="int?" Label="Geçmiş Sohbetler" Dense="true" Variant="Variant.Outlined" Class="mt-2 mb-2"
+                   Value="_activeConversationId" ValueChanged="LoadConversationAsync">
+            <MudSelectItem T="int?" Value="@((int?)null)">+ Yeni Sohbet Başlat</MudSelectItem>
+            @foreach (var conv in _conversations)
+            {
+                <MudSelectItem T="int?" Value="@((int?)conv.Id)">@conv.Title</MudSelectItem>
+            }
+        </MudSelect>
+    }
+
+    <div class="flex-grow-1 overflow-y-auto pa-2" style="background:#f8f9fa; border-radius:8px;">
+        @if (!_messages.Any())
+        {
+            <MudText Typo="Typo.body2" Color="Color.Secondary" Class="mb-2">
+                Aktif fabrika verileri hakkında soru sorabilir, karşılaştırmalı grafik veya tablo oluşturabilirsiniz:
+            </MudText>
+            <div class="d-flex flex-column gap-2">
+                <MudButton Variant="Variant.Outlined" Size="Size.Small" OnClick="@(() => SendQuickPrompt("Çalışan makinelerin anlık durumunu özetle"))">
+                    Makinelerin anlık durumunu özetle
+                </MudButton>
+                <MudButton Variant="Variant.Outlined" Size="Size.Small" OnClick="@(() => SendQuickPrompt("Son 7 günün OEE verilerini makine bazlı çubuk grafik olarak göster"))">
+                    Son 7 gün OEE karşılaştırma grafiği
+                </MudButton>
+                <MudButton Variant="Variant.Outlined" Size="Size.Small" OnClick="@(() => SendQuickPrompt("En çok duruşa neden olan alarmları tablo olarak listele"))">
+                    En sık görülen alarmlar tablosu
+                </MudButton>
+            </div>
+        }
+
+        @foreach (var msg in _messages)
+        {
+            bool isUser = msg.Role == "user";
+            <div class="d-flex flex-column @(isUser ? "align-end" : "align-start") mb-3">
+                <MudPaper Elevation="1" Class="pa-3"
+                          Style="@($"max-width:92%; border-radius:12px; background:{(isUser ? "#1976d2" : "#ffffff")}; color:{(isUser ? "#ffffff" : "#212121")};")">
+                    <MudText Typo="Typo.body2" Style="white-space:pre-wrap;">@msg.Content</MudText>
+                </MudPaper>
+
+                @if (!isUser && msg.Widget != null)
+                {
+                    <div style="width:100%;" class="mt-2">
+                        <DynamicAiWidget Spec="@msg.Widget"
+                                         ShowPinButton="true"
+                                         OnPinClicked="@(spec => PinWidgetAsync(spec, _lastPrompt))" />
+                    </div>
+                }
+            </div>
+        }
+
+        @if (_isLoading)
+        {
+            <div class="d-flex align-center gap-2 pa-2">
+                <MudProgressCircular Size="Size.Small" Indeterminate="true" Color="Color.Primary" />
+                <MudText Typo="Typo.caption">Fabrika verileri analiz ediliyor...</MudText>
+            </div>
+        }
+    </div>
+
+    <div class="d-flex gap-2 pt-2">
+        <MudTextField @bind-Value="_inputText"
+                      Placeholder="Fabrika verisi sorun..."
+                      Variant="Variant.Outlined"
+                      Margin="Margin.Dense"
+                      Disabled="_isLoading"
+                      OnKeyDown="HandleKeyDown"
+                      Class="flex-grow-1" />
+        <MudIconButton Icon="@Icons.Material.Filled.Send"
+                       Color="Color.Primary"
+                       Variant="Variant.Filled"
+                       Disabled="@(_isLoading || string.IsNullOrWhiteSpace(_inputText))"
+                       OnClick="SendMessageAsync" />
+    </div>
+</div>
+
+@code {
+    [Parameter] public EventCallback OnClose { get; set; }
+    [Parameter] public EventCallback OnWidgetPinned { get; set; }
+
+    private List<AiConversationDto> _conversations = new();
+    private List<AiMessageDto> _messages = new();
+    private int? _activeConversationId;
+    private string _inputText = string.Empty;
+    private string _lastPrompt = string.Empty;
+    private bool _isLoading;
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (firstRender)
+        {
+            await LoadConversationsListAsync();
+            StateHasChanged();
+        }
+    }
+
+    private async Task AttachAuthTokenAsync()
+    {
+        // NOT: ScadaDataService / CustomAuthStateProvider içinde kullandığınız anahtar adı
+        // "authToken" yerine farklıysa (ör. "jwtToken" veya "token") burayı onunla aynı yapın.
+        var token = await LocalStorage.GetItemAsync<string>("authToken");
+        if (!string.IsNullOrWhiteSpace(token))
+        {
+            Http.DefaultRequestHeaders.Authorization =
+                new AuthenticationHeaderValue("Bearer", token.Trim('"'));
+        }
+    }
+
+    private async Task LoadConversationsListAsync()
+    {
+        try
+        {
+            int factoryId = ScadaService.CurrentFactoryId;
+            if (factoryId > 0)
+            {
+                await AttachAuthTokenAsync();
+                _conversations = await Http.GetFromJsonAsync<List<AiConversationDto>>($"api/aiassistant/conversations/{factoryId}") ?? new();
+            }
+        }
+        catch { }
+    }
+
+    private async Task LoadConversationAsync(int? convId)
+    {
+        _activeConversationId = convId;
+        if (convId == null)
+        {
+            _messages.Clear();
+            return;
+        }
+        try
+        {
+            await AttachAuthTokenAsync();
+            _messages = await Http.GetFromJsonAsync<List<AiMessageDto>>($"api/aiassistant/messages/{convId}") ?? new();
+        }
+        catch { }
+    }
+
+    private void StartNewChat()
+    {
+        _activeConversationId = null;
+        _messages.Clear();
+    }
+
+    private async Task SendQuickPrompt(string prompt)
+    {
+        _inputText = prompt;
+        await SendMessageAsync();
+    }
+
+    private async Task HandleKeyDown(KeyboardEventArgs e)
+    {
+        if (e.Key == "Enter" && !e.ShiftKey)
+            await SendMessageAsync();
+    }
+
+    private async Task SendMessageAsync()
+    {
+        if (string.IsNullOrWhiteSpace(_inputText) || _isLoading) return;
+
+        string prompt = _inputText.Trim();
+        _lastPrompt = prompt;
+        _inputText = string.Empty;
+        _messages.Add(new AiMessageDto { Role = "user", Content = prompt, CreatedAt = DateTime.Now });
+        _isLoading = true;
+
+        try
+        {
+            var req = new AiChatRequest
+            {
+                ConversationId = _activeConversationId,
+                FactoryId = ScadaService.CurrentFactoryId,
+                Message = prompt,
+                UserLocale = CultureInfo.CurrentUICulture.Name
+            };
+            await AttachAuthTokenAsync();
+            var res = await Http.PostAsJsonAsync("api/aiassistant/ask", req);
+            if (res.IsSuccessStatusCode)
+            {
+                var data = await res.Content.ReadFromJsonAsync<AiChatResponse>();
+                if (data != null)
+                {
+                    _activeConversationId = data.ConversationId;
+                    _messages.Add(new AiMessageDto
+                    {
+                        Role = "assistant",
+                        Content = data.ReplyText,
+                        Widget = data.Widget,
+                        CreatedAt = DateTime.Now
+                    });
+                    await LoadConversationsListAsync();
+                }
+            }
+            else
+            {
+                Snackbar.Add("AI yanıtı alınamadı.", Severity.Error);
+            }
+        }
+        catch (Exception ex)
+        {
+            Snackbar.Add($"Hata: {ex.Message}", Severity.Error);
+        }
+        finally
+        {
+            _isLoading = false;
+        }
+    }
+
+    private async Task PinWidgetAsync(AiWidgetSpec spec, string promptQuery)
+    {
+        try
+        {
+            var req = new PinWidgetRequest
+            {
+                FactoryId = ScadaService.CurrentFactoryId,
+                PromptQuery = promptQuery,
+                Spec = spec
+            };
+            await AttachAuthTokenAsync();
+            var res = await Http.PostAsJsonAsync("api/aiassistant/pin-widget", req);
+            if (res.IsSuccessStatusCode)
+            {
+                Snackbar.Add("Kart kişisel Dashboard'unuza sabitlendi.", Severity.Success);
+                await OnWidgetPinned.InvokeAsync();
+            }
+        }
+        catch
+        {
+            Snackbar.Add("Kart sabitlenirken hata oluştu.", Severity.Error);
+        }
+    }
+}

@@ -66,6 +66,8 @@ namespace TekstilScada.WebApp.Services
 
         private Action<int, FullMachineStatus>? _onMachineUpdate;
         public event Action? OnDataUpdated;
+        public event Action? OnAiWidgetsUpdated;
+        public void NotifyAiWidgetsUpdated() => OnAiWidgetsUpdated?.Invoke();
         public event Action? OnFactoryChanged;
         public event Action<TransferJob>? OnFtpProgressReceived;
 

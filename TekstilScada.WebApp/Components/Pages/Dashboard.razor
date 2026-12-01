@@ -9,10 +9,12 @@
 @using Microsoft.Extensions.Localization
 @using System.Globalization
 @using System.Collections.Concurrent
+@using System.Net.Http.Json
 @using Microsoft.AspNetCore.SignalR.Client
 @inject ScadaDataService ScadaService
 @inject NavigationManager NavManager
 @inject IStringLocalizer<SharedResource> Loc
+@inject HttpClient Http
 @implements IDisposable
 
 <div class="dashboard-container">
@@ -62,6 +64,26 @@
                         </div>
                     }
                 }
+
+                @if (_userAiWidgets.Any())
+                {
+                    <div class="mt-4">
+                        <div class="d-flex align-center gap-2 mb-2">
+                            <MudIcon Icon="@Icons.Material.Filled.AutoAwesome" Color="Color.Primary" />
+                            <MudText Typo="Typo.h6">Kişisel AI Analiz Kartlarım</MudText>
+                        </div>
+                        <MudGrid>
+                            @foreach (var widget in _userAiWidgets)
+                            {
+                                <MudItem xs="12" md="6" @key="widget.Id">
+                                    <DynamicAiWidget Spec="@widget.Spec"
+                                                     ShowDeleteButton="true"
+                                                     OnDeleteClicked="@(() => DeleteAiWidgetAsync(widget.Id))" />
+                                </MudItem>
+                            }
+                        </MudGrid>
+                    </div>
+                }
             </div>
 
             @* Sidebar Charts *@
@@ -88,6 +110,7 @@
     public IJSRuntime JSRuntime { get; set; }
 
     private List<IGrouping<string, FullMachineStatus>> GroupedMachines = new();
+    private List<UserDashboardWidgetDto> _userAiWidgets = new();
     private bool _isLoading = true;
     private bool _shouldRenderCharts = false;
     private CultureInfo _userCulture;
@@ -112,7 +135,6 @@
     private Dictionary<string, string> GroupColors = new Dictionary<string, string>();
     private int _colorIndex = 0;
 
-    // Dashboard Throttling Timer ve Bayrağı
     private System.Threading.Timer? _uiRefreshTimer;
     private bool _needsUiRefresh = false;
 
@@ -122,8 +144,8 @@
         {
             _userCulture = CultureInfo.CurrentUICulture;
             ScadaService.OnDataUpdated += HandleDataUpdate;
+            ScadaService.OnAiWidgetsUpdated += HandleAiWidgetsUpdated;
 
-            // Ağır Gruplama/Sıralama ve Render işlemlerini 1200ms'de bir toplu çalıştırır
             _uiRefreshTimer = new System.Threading.Timer(_ =>
             {
                 if (_needsUiRefresh && !_isDisposed)
@@ -143,6 +165,7 @@
             }
 
             await LoadInitialData();
+            _ = LoadUserAiWidgetsAsync();
         }
         catch (Exception ex)
         {
@@ -151,9 +174,49 @@
         }
     }
 
+    private async void HandleAiWidgetsUpdated()
+    {
+        if (_isDisposed) return;
+        await LoadUserAiWidgetsAsync();
+        await InvokeAsync(StateHasChanged);
+    }
+
+    private async Task LoadUserAiWidgetsAsync()
+    {
+        try
+        {
+            int factoryId = ScadaService.CurrentFactoryId;
+            if (factoryId > 0)
+            {
+                _userAiWidgets = await Http.GetFromJsonAsync<List<UserDashboardWidgetDto>>(
+                    $"api/aiassistant/my-widgets/{factoryId}") ?? new();
+            }
+        }
+        catch (Exception ex)
+        {
+            Console.WriteLine($"AI Widgets Load Error: {ex.Message}");
+        }
+    }
+
+    private async Task DeleteAiWidgetAsync(int widgetId)
+    {
+        try
+        {
+            var res = await Http.DeleteAsync($"api/aiassistant/my-widgets/{widgetId}");
+            if (res.IsSuccessStatusCode)
+            {
+                _userAiWidgets.RemoveAll(w => w.Id == widgetId);
+                StateHasChanged();
+            }
+        }
+        catch (Exception ex)
+        {
+            Console.WriteLine($"AI Widget Delete Error: {ex.Message}");
+        }
+    }
+
     private async Task LoadInitialData()
     {
-        // Cache Kontrolü
         if (ScadaService.IsMachinesLoadedFromDb && ScadaService.MachineDetailsCache.Count > 0 && ScadaService.MachineData.Count > 0)
         {
             _isLoading = false;
@@ -165,21 +228,16 @@
 
         try
         {
-            // ADIM 2 UYGULAMASI: İki ana veri isteğini aynı anda (paralel) başlatıyoruz
             var dbMachinesTask = ScadaService.GetMachinesAsync();
             var liveStatusesTask = ScadaService.GetLiveMachineStatusByFactoryId(ScadaService.CurrentFactoryId);
 
-            // İkisinin de aynı anda tamamlanmasını bekliyoruz
             await Task.WhenAll(dbMachinesTask, liveStatusesTask);
 
-            // Verileri görevlerden alıyoruz
             var dbMachines = await dbMachinesTask;
             var liveStatuses = await liveStatusesTask;
 
             foreach (var m in dbMachines)
             {
-                // ÇÖZÜM: Cache'i güncelleyerek UpdateDashboardData'nın 1 saniye sonra
-                // eski veya boş veriyi referans almasını engelliyoruz!
                 if (ScadaService.MachineDetailsCache.TryGetValue(m.Id, out var cachedMachine))
                 {
                     cachedMachine.MachineHall = m.MachineHall;
@@ -232,7 +290,7 @@
                 await JSRuntime.InvokeVoidAsync("plotDashboardCharts",
                     HourlyOeeData, HourlyConsumptionData, TopAlarms);
             }
-            catch (Exception) { /* JS Hatalarını yut */ }
+            catch (Exception) { }
         }
     }
 
@@ -240,12 +298,10 @@
     {
         try
         {
-            // PARALEL (EŞZAMANLI) YÜKLEME: Sırayla beklemek yerine 3 isteği aynı anda tetikliyoruz
             var consumptionTask = ScadaService.GetHourlyConsumptionAsync();
             var oeeTask = ScadaService.GetHourlyOeeAsync();
             var alarmsTask = ScadaService.GetTopAlarmsAsync();
 
-            // Üçünün aynı anda tamamlanmasını bekliyoruz (Hız katlanır)
             await Task.WhenAll(consumptionTask, oeeTask, alarmsTask);
 
             HourlyConsumptionData = await consumptionTask ?? new();
@@ -267,21 +323,18 @@
     private void HandleDataUpdate()
     {
         if (_isDisposed) return;
-        _needsUiRefresh = true; // Timer'ın tetiklemesi için sadece bayrağı kaldırıyoruz
+        _needsUiRefresh = true;
     }
 
     private void UpdateDashboardData()
     {
         var allStatuses = ScadaService.MachineDetailsCache.Values.Select(m =>
         {
-            // 1. ADIM: Her zaman veritabanı (önbellek) değerini esas alıyoruz.
             string realHall = string.IsNullOrWhiteSpace(m.MachineHall) ? "Empty" : m.MachineHall.Trim();
             string realType = string.IsNullOrWhiteSpace(m.MachineSubType) ? "Standart" : m.MachineSubType.Trim();
 
             if (ScadaService.MachineData.TryGetValue(m.Id, out var liveStatus))
             {
-                // KESİN ÇÖZÜM: Canlı veriden Hol ve Tip için ne gelirse gelsin DİKKATE ALMA!
-                // Doğrudan veritabanındaki gerçek Hol ve Tip bilgisini canlı verinin içine zorla yazıyoruz.
                 liveStatus.MachineHall = realHall;
                 liveStatus.MakineTipi = realType;
                 liveStatus.MachineName = string.IsNullOrWhiteSpace(liveStatus.MachineName) ? m.MachineName : liveStatus.MachineName;
@@ -300,7 +353,6 @@
             };
         }).ToList();
 
-        // Sayaç Sıfırlama ve Hesaplama
         TotalMachines = allStatuses.Count;
         RunningMachines = 0;
         AlarmMachines = 0;
@@ -329,8 +381,6 @@
             .ThenByDescending(m => m.HasActiveAlarm)
             .ThenBy(m => m.MachineName);
 
-        // Gruplama işlemi artık doğrudan m.MachineHall kullanabilir çünkü
-        // yukarıda hepsini zorla gerçek "realHall" değeri ile doldurduk.
         GroupedMachines = sortedMachines
             .GroupBy(m => m.MachineHall)
             .OrderByDescending(g => g.Any(m => m.IsInRecipeMode))
@@ -362,10 +412,11 @@
     public void Dispose()
     {
         _isDisposed = true;
-        _uiRefreshTimer?.Dispose(); // Belleği temizle
+        _uiRefreshTimer?.Dispose();
         if (ScadaService != null)
         {
             ScadaService.OnDataUpdated -= HandleDataUpdate;
+            ScadaService.OnAiWidgetsUpdated -= HandleAiWidgetsUpdated;
         }
     }
 }

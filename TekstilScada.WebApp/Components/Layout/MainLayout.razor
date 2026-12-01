@@ -22,8 +22,6 @@
 <MudSnackbarProvider />
 
 <MudLayout>
-    @* <AlarmBanner /> BİLEŞENİ KALDIRILDI *@
-
     <MudAppBar Elevation="1">
         <MudIconButton Icon="@Icons.Material.Filled.Menu" Color="MudBlazor.Color.Inherit" Edge="Edge.Start" OnClick="@((e) => DrawerToggle())" />
         <MudText Typo="Typo.h5" Class="ml-3">YILMAK TELEMETRY</MudText>
@@ -35,6 +33,11 @@
         <AuthorizeView>
             <Authorized>
                 <MudStack Row="true" AlignItems="AlignItems.Center" Spacing="2" Class="ml-4">
+                    <MudTooltip Text="SCADA AI Analiz Asistanı">
+                        <MudIconButton Icon="@Icons.Material.Filled.AutoAwesome"
+                                       Color="MudBlazor.Color.Inherit"
+                                       OnClick="AiDrawerToggle" />
+                    </MudTooltip>
                     <MudText Typo="Typo.body2"><b>@context.User.Identity?.Name</b></MudText>
                     <MudIconButton Icon="@Icons.Material.Filled.Logout" Color="MudBlazor.Color.Inherit" OnClick="HandleLogout" Title="@Loc["CikisYap2"]" />
                 </MudStack>
@@ -49,6 +52,10 @@
         <NavMenu />
     </MudDrawer>
 
+    <MudDrawer @bind-Open="_aiDrawerOpen" Anchor="Anchor.End" Elevation="4" Width="440px" Variant="DrawerVariant.Temporary">
+        <AiChatDrawer OnClose="@(() => _aiDrawerOpen = false)" />
+    </MudDrawer>
+
     <MudMainContent>
         <MudContainer MaxWidth="MaxWidth.False" Class="mt-4">
             @Body
@@ -58,10 +65,9 @@
 
 @code {
     bool _drawerOpen = true;
+    bool _aiDrawerOpen = false;
     private bool _isInitialized = false;
     private int _currentUserId = 0;
-
-    // _machinesWithAlarm HASHSET'İ KALDIRILDI (Artık ihtiyaç yok)
 
     private readonly string[] _publicPages = new[]
     {
@@ -78,10 +84,6 @@
         {
             await GetCurrentUserAsync();
             NavigationManager.LocationChanged += HandleLocationChanged;
-
-            // CheckAlarms EVENT ABONELİĞİ KALDIRILDI
-            // ScadaService.OnDataUpdated += CheckAlarms;
-
             _isInitialized = true;
         }
     }
@@ -144,11 +146,14 @@
         }
     }
 
-    // CheckAlarms METODU TAMAMEN KALDIRILDI
-
     void DrawerToggle()
     {
         _drawerOpen = !_drawerOpen;
+    }
+
+    void AiDrawerToggle()
+    {
+        _aiDrawerOpen = !_aiDrawerOpen;
     }
 
     private async Task HandleLogout()
@@ -198,8 +203,5 @@
     public void Dispose()
     {
         NavigationManager.LocationChanged -= HandleLocationChanged;
-
-        // Event aboneliği zaten yukarıda silindiği için buradaki çıkarma işlemine de gerek kalmadı.
-        // if (ScadaService != null) { ScadaService.OnDataUpdated -= CheckAlarms; }
     }
 }
