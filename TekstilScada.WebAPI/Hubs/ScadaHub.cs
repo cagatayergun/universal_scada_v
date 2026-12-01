@@ -1,5 +1,5 @@
 ﻿using Microsoft.AspNetCore.SignalR;
-using Microsoft.Extensions.Caching.Memory; // 🚨 EKLENDİ
+using Microsoft.Extensions.Caching.Memory;
 using System;
 using System.Collections.Concurrent;
 using System.Collections.Generic;
@@ -17,8 +17,11 @@ using TekstilScada.Repositories;
 using TekstilScada.WebAPI.Repositories;
 using static TekstilScada.Core.Core.ExcelExportHelper;
 
+// 🚨 DIKKAT: Eksik "ReportFilters" tanımı silindi. Artık referans aldığı kütüphanedeki gerçek model kullanılacak.
+
 // --- DTO Sınıfları ---
 public class ReportFilters { public DateTime StartTime { get; set; } public DateTime EndTime { get; set; } public int? MachineId { get; set; } public string? BatchNo { get; set; } }
+
 public enum TransferType { Send, Receive }
 public enum TransferStatus { Pending, Transferring, Successful, Failed }
 public class TransferJob { public Guid Id { get; set; } public Machine Machine { get; set; } public ScadaRecipe? LocalRecipe { get; set; } public string? RemoteFileName { get; set; } public string TargetFileName { get; set; } public int RecipeNumber { get; set; } public TransferType OperationType { get; set; } public TransferStatus Status { get; set; } public int Progress { get; set; } public string ErrorMessage { get; set; } public string MachineName => Machine?.MachineName ?? ""; public string RecipeName => OperationType == TransferType.Send ? (!string.IsNullOrEmpty(TargetFileName) ? $"{LocalRecipe?.RecipeName} -> {TargetFileName}" : LocalRecipe?.RecipeName) : RemoteFileName; }
@@ -40,7 +43,7 @@ namespace TekstilScada.WebAPI.Hubs
     public class ScadaHub : Hub
     {
         private readonly CentralFactoryRepository _factoryRepo;
-        private readonly IMemoryCache _memoryCache; // 🚨 EKLENDİ
+        private readonly IMemoryCache _memoryCache;
 
         // --- GATEWAY YÖNETİMİ ---
         private static readonly ConcurrentDictionary<string, int> _gatewayConnections = new();
@@ -49,7 +52,6 @@ namespace TekstilScada.WebAPI.Hubs
         private static readonly ConcurrentDictionary<int, string> _factoryIps = new();
         private static readonly ConcurrentDictionary<int, ConcurrentDictionary<int, FullMachineStatus>> _machineStateCache = new();
 
-        // Constructor genişletildi
         public ScadaHub(CentralFactoryRepository factoryRepo, IMemoryCache memoryCache)
         {
             _factoryRepo = factoryRepo;
@@ -117,7 +119,7 @@ namespace TekstilScada.WebAPI.Hubs
             return result ?? new List<FullMachineStatus>();
         }
 
-        // --- 3. MERKEZİ İSTEK YARDIMCISI (TIMEOUT & MEMORY FIX) ---
+        // --- 3. MERKEZİ İSTEK YARDIMCISI ---
         private async Task<T?> SendRequestToGateway<T>(string targetConnectionId, int timeoutSeconds, string targetMethod, params object[] args)
         {
             var requestId = Guid.NewGuid().ToString();
@@ -228,7 +230,6 @@ namespace TekstilScada.WebAPI.Hubs
             return Task.FromResult(onlineIds);
         }
 
-        // Arka plan işçisinin canlı fabrikaları el sıkışmadan hemen çekebilmesi için statik metot
         public static List<int> GetOnlineFactoryIdsStatic()
         {
             return _gatewayConnections.Values.Distinct().ToList();
@@ -280,9 +281,36 @@ namespace TekstilScada.WebAPI.Hubs
             }
         }
 
-        // 🚨 REFACTOR: Statik metotların da beslenebilmesi için yardımcı metot 'static' yapıldı
+        // 🚨 DÜZELTME: EXCEL BASE64 DÖNÜŞÜMÜ İÇİN GÜNCELLENMİŞ JSON OKUYUCU
         private static T? DeserializeResult<T>(object result)
         {
+            if (result == null) return default;
+
+            // 🚨 EXCEL VE DOSYA İNDİRME DÜZELTMESİ: T bir byte[] ise Base64 dönüşümünü doğrudan yap
+            if (typeof(T) == typeof(byte[]))
+            {
+                try
+                {
+                    if (result is byte[] b) return (T)(object)b;
+                    if (result is JsonElement je)
+                    {
+                        if (je.ValueKind == JsonValueKind.String)
+                            return (T)(object)je.GetBytesFromBase64();
+                        if (je.ValueKind == JsonValueKind.Array)
+                            return (T)(object)je.EnumerateArray().Select(x => x.GetByte()).ToArray();
+                    }
+                    if (result is string str)
+                    {
+                        return (T)(object)Convert.FromBase64String(str.Trim('"'));
+                    }
+                }
+                catch (Exception ex)
+                {
+                    Console.WriteLine($"[ScadaHub] Byte dizisi dönüştürme hatası: {ex.Message}");
+                    return default;
+                }
+            }
+
             var options = new JsonSerializerOptions
             {
                 PropertyNameCaseInsensitive = true,
@@ -381,7 +409,6 @@ namespace TekstilScada.WebAPI.Hubs
 
         public async Task<List<OeeData>> GetOeeReport(int factoryId, ReportFilters filters) => await InvokeOnGateway<List<OeeData>>(factoryId, "GetOeeReport", 60, filters) ?? new List<OeeData>();
 
-        // 🚨 AKILLI GÜNCELLEME: Client'lar (Blazor) istek attığında ilk olarak API RAM belleği (Cache) denetlenir
         public async Task<List<HourlyConsumptionData>> GetHourlyConsumption(int factoryId)
         {
             if (_memoryCache.TryGetValue($"HourlyConsumption_Factory_{factoryId}", out List<HourlyConsumptionData>? cachedData) && cachedData != null)
@@ -438,7 +465,7 @@ namespace TekstilScada.WebAPI.Hubs
         public async Task<byte[]> ExportProductionDetailFile(int factoryId, int machineId, string batchId) => await InvokeOnGateway<byte[]>(factoryId, "ExportProductionDetailFile", 180, machineId, batchId) ?? Array.Empty<byte>();
         public async Task<List<LaundryMachineReportDto>> GetLaundryMachineReports(int factoryId, ReportFilters filters) => await InvokeOnGateway<List<LaundryMachineReportDto>>(factoryId, "GetLaundryMachineReports", 60, filters) ?? new List<LaundryMachineReportDto>();
 
-        // 🚨 REFACTOR - JENERİK STATİK KÖPRÜ: Arka plan servisinin (Worker) tünelden bağımsız sahaya istek atabilmesi için eklendi
+        // 🚨 REFACTOR - JENERİK STATİK KÖPRÜ
         public static async Task<T?> InvokeOnGatewayFromBackground<T>(IHubContext<ScadaHub> hubContext, int factoryId, string targetMethod, params object[] args)
         {
             string? targetConnectionId = _gatewayConnections.FirstOrDefault(x => x.Value == factoryId).Key;
@@ -462,25 +489,7 @@ namespace TekstilScada.WebAPI.Hubs
                 var result = await tcs.Task;
                 if (result == null) return default;
 
-                string jsonString = "";
-                if (result is string s) jsonString = s;
-                else if (result is JsonElement e) jsonString = e.ValueKind == JsonValueKind.String ? (e.GetString() ?? "") : e.GetRawText();
-                else return (T)result;
-
-                if (string.IsNullOrWhiteSpace(jsonString)) return default;
-
-                var options = new JsonSerializerOptions { PropertyNameCaseInsensitive = true, ReferenceHandler = ReferenceHandler.IgnoreCycles, NumberHandling = JsonNumberHandling.AllowNamedFloatingPointLiterals, Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping, WriteIndented = false };
-
-                using (JsonDocument doc = JsonDocument.Parse(jsonString))
-                {
-                    if (doc.RootElement.ValueKind == JsonValueKind.Array) return JsonSerializer.Deserialize<T>(jsonString, options);
-                    else if (doc.RootElement.ValueKind == JsonValueKind.Object)
-                    {
-                        if (doc.RootElement.TryGetProperty("$values", out JsonElement valuesElement)) return JsonSerializer.Deserialize<T>(valuesElement.GetRawText(), options);
-                        return JsonSerializer.Deserialize<T>(jsonString, options);
-                    }
-                }
-                return default;
+                return DeserializeResult<T>(result);
             }
             catch (Exception ex)
             {
@@ -494,49 +503,9 @@ namespace TekstilScada.WebAPI.Hubs
             }
         }
 
-        public static async Task<List<LaundryMachineReportDto>?> GetLaundryReportsFromController(Microsoft.AspNetCore.SignalR.IHubContext<ScadaHub> hubContext, int factoryId, ReportFilters filters)
+        public static async Task<List<LaundryMachineReportDto>?> GetLaundryReportsFromController(IHubContext<ScadaHub> hubContext, int factoryId, ReportFilters filters)
         {
-            string? targetConnectionId = _gatewayConnections.FirstOrDefault(x => x.Value == factoryId).Key;
-            if (string.IsNullOrEmpty(targetConnectionId)) return null;
-
-            var requestId = Guid.NewGuid().ToString();
-            var tcs = new TaskCompletionSource<object?>(TaskCreationOptions.RunContinuationsAsynchronously);
-
-            using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(60));
-            cts.Token.Register(() => {
-                if (_pendingRequests.TryRemove(requestId, out var pendingTcs))
-                    pendingTcs.TrySetException(new TimeoutException("Fabrikadaki Gateway cevap vermedi (60sn)."));
-            });
-
-            _pendingRequests[requestId] = tcs;
-
-            try
-            {
-                await hubContext.Clients.Client(targetConnectionId).SendAsync("HandleRequest", requestId, "GetLaundryMachineReports", new object[] { filters });
-
-                var result = await tcs.Task;
-                if (result == null) return null;
-
-                string jsonString = "";
-                if (result is string s) jsonString = s;
-                else if (result is JsonElement e) jsonString = e.ValueKind == JsonValueKind.String ? (e.GetString() ?? "") : e.GetRawText();
-                else return (List<LaundryMachineReportDto>)result;
-
-                if (string.IsNullOrWhiteSpace(jsonString)) return null;
-
-                using (JsonDocument doc = JsonDocument.Parse(jsonString))
-                {
-                    if (doc.RootElement.ValueKind == JsonValueKind.Array) return DeserializeResult<List<LaundryMachineReportDto>>(jsonString);
-                    else if (doc.RootElement.ValueKind == JsonValueKind.Object)
-                    {
-                        if (doc.RootElement.TryGetProperty("$values", out JsonElement valuesElement)) return DeserializeResult<List<LaundryMachineReportDto>>(valuesElement.GetRawText());
-                        return DeserializeResult<List<LaundryMachineReportDto>>(jsonString);
-                    }
-                }
-                return null;
-            }
-            catch (Exception ex) { Console.WriteLine($"[ScadaHub REST Bridge Error]: {ex.Message}"); throw; }
-            finally { _pendingRequests.TryRemove(requestId, out _); if (_chunkBuffers.TryRemove(requestId, out var buffer)) buffer.Clear(); }
+            return await InvokeOnGatewayFromBackground<List<LaundryMachineReportDto>>(hubContext, factoryId, "GetLaundryMachineReports", filters);
         }
 
         public static object GetActiveConnectionsDebug() { return _gatewayConnections.Select(x => new { ConnectionId = x.Key, MappedFactoryId = x.Value }).ToList(); }

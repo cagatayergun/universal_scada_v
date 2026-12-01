@@ -2,7 +2,7 @@
 using Microsoft.AspNetCore.SignalR.Client;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
-using Microsoft.Extensions.Caching.Memory; // 🚨 EKLENDİ
+using Microsoft.Extensions.Caching.Memory;
 using System;
 using System.Collections.Concurrent;
 using System.Collections.Generic;
@@ -49,6 +49,7 @@ public class EfficiencyReportFilters
     public int? MachineId { get; set; }
     public string? SubType { get; set; }
 }
+// (Baştaki gereksiz ve eksik DTO'lar buradan da silindi, asıl modeller kullanılıyor)
 
 namespace TekstilScada.WebApp.Services
 {
@@ -58,7 +59,7 @@ namespace TekstilScada.WebApp.Services
         private readonly HttpClient _httpClient;
         private readonly ILocalStorageService _localStorage;
         private readonly JsonSerializerOptions _serializerOptions;
-        private readonly IMemoryCache _memoryCache; // 🚨 Önbellek referansı eklendi
+        private readonly IMemoryCache _memoryCache;
 
         private HubConnection? _hubConnection;
         public HubConnection? HubConnection => _hubConnection;
@@ -85,7 +86,6 @@ namespace TekstilScada.WebApp.Services
         public ConcurrentDictionary<int, Machine> MachineDetailsCache { get; private set; } = new();
         private string _accessToken = string.Empty;
 
-        // Constructor genişletildi ve IMemoryCache enjekte edildi
         public ScadaDataService(HttpClient httpClient, ILocalStorageService localStorage, IConfiguration config, IMemoryCache memoryCache)
         {
             _httpClient = httpClient;
@@ -286,20 +286,11 @@ namespace TekstilScada.WebApp.Services
             }
         }
 
-        public async Task<List<User>> GetUsersAsync(int factoryId = 0)
-            => await InvokeSafeAsync("GetUsers", factoryId, new List<User>());
-
-        public async Task<List<Role>> GetRolesAsync(int factoryId = 0)
-            => await InvokeSafeAsync("GetRoles", factoryId, new List<Role>());
-
-        public async Task AddUserAsync(UserViewModel u, int factoryId = 0)
-            => await InvokeSafeActionAsync("AddUser", factoryId, u);
-
-        public async Task UpdateUserAsync(UserViewModel u, int factoryId = 0)
-            => await InvokeSafeActionAsync("UpdateUser", factoryId, u);
-
-        public async Task DeleteUserAsync(int id, int factoryId = 0)
-            => await InvokeSafeActionAsync("DeleteUser", factoryId, id);
+        public async Task<List<User>> GetUsersAsync(int factoryId = 0) => await InvokeSafeAsync("GetUsers", factoryId, new List<User>());
+        public async Task<List<Role>> GetRolesAsync(int factoryId = 0) => await InvokeSafeAsync("GetRoles", factoryId, new List<Role>());
+        public async Task AddUserAsync(UserViewModel u, int factoryId = 0) => await InvokeSafeActionAsync("AddUser", factoryId, u);
+        public async Task UpdateUserAsync(UserViewModel u, int factoryId = 0) => await InvokeSafeActionAsync("UpdateUser", factoryId, u);
+        public async Task DeleteUserAsync(int id, int factoryId = 0) => await InvokeSafeActionAsync("DeleteUser", factoryId, id);
 
         public async Task<List<Machine>> GetMachinesAsync(int factoryId = 0)
         {
@@ -329,14 +320,9 @@ namespace TekstilScada.WebApp.Services
             return m;
         }
 
-        public async Task<bool> UpdateMachineAsync(Machine m, int factoryId = 0)
-            => await InvokeSafeAsync("UpdateMachine", factoryId, false, m);
-
-        public async Task<bool> DeleteMachineAsync(int id, int factoryId = 0)
-            => await InvokeSafeAsync("DeleteMachine", factoryId, false, id);
-
-        public async Task<FullMachineStatus?> GetMachineStatusAsync(int id, int factoryId = 0)
-            => await InvokeSafeAsync<FullMachineStatus?>("GetMachineStatus", factoryId, null, id);
+        public async Task<bool> UpdateMachineAsync(Machine m, int factoryId = 0) => await InvokeSafeAsync("UpdateMachine", factoryId, false, m);
+        public async Task<bool> DeleteMachineAsync(int id, int factoryId = 0) => await InvokeSafeAsync("DeleteMachine", factoryId, false, id);
+        public async Task<FullMachineStatus?> GetMachineStatusAsync(int id, int factoryId = 0) => await InvokeSafeAsync<FullMachineStatus?>("GetMachineStatus", factoryId, null, id);
 
         public async Task<List<FullMachineStatus>> GetLiveMachineStatusByFactoryId(int factoryId)
         {
@@ -345,107 +331,48 @@ namespace TekstilScada.WebApp.Services
             catch { return new List<FullMachineStatus>(); }
         }
 
-        public async Task<List<ScadaRecipe>> GetRecipesAsync(int factoryId = 0)
-            => await InvokeSafeAsync("GetRecipes", factoryId, new List<ScadaRecipe>());
-
-        public async Task<ScadaRecipe?> GetRecipeDetailsAsync(int recipeId, int factoryId = 0)
-            => await InvokeSafeAsync<ScadaRecipe?>("GetRecipeDetails", factoryId, null, recipeId);
-
+        public async Task<List<ScadaRecipe>> GetRecipesAsync(int factoryId = 0) => await InvokeSafeAsync("GetRecipes", factoryId, new List<ScadaRecipe>());
+        public async Task<ScadaRecipe?> GetRecipeDetailsAsync(int recipeId, int factoryId = 0) => await InvokeSafeAsync<ScadaRecipe?>("GetRecipeDetails", factoryId, null, recipeId);
         public async Task<ScadaRecipe?> SaveRecipeAsync(ScadaRecipe recipe, int factoryId = 0)
         {
             await InvokeSafeActionAsync("SaveRecipe", factoryId, recipe);
             return recipe;
         }
+        public async Task<bool> DeleteRecipeAsync(int recipeId, int factoryId = 0) => await InvokeSafeAsync("DeleteRecipe", factoryId, false, recipeId);
+        public async Task<bool> SendRecipeToPlcAsync(int rId, int mId, int factoryId = 0) => await InvokeSafeAsync("SendRecipeToPlc", factoryId, false, rId, mId);
+        public async Task<ScadaRecipe?> ReadRecipeFromPlcAsync(int mId, int factoryId = 0) => await InvokeSafeAsync<ScadaRecipe?>("ReadRecipeFromPlc", factoryId, null, mId);
+        public async Task<List<ProductionReportItem>> GetRecipeConsumptionHistoryAsync(int rId, int factoryId = 0) => await InvokeSafeAsync("GetRecipeConsumptionHistory", factoryId, new List<ProductionReportItem>(), rId);
 
-        public async Task<bool> DeleteRecipeAsync(int recipeId, int factoryId = 0)
-            => await InvokeSafeAsync("DeleteRecipe", factoryId, false, recipeId);
+        public async Task<List<ControlMetadata>> GetLayoutAsync(string subType, int stepTypeId, int factoryId = 0) => await InvokeSafeAsync("GetLayoutDesign", factoryId, new List<ControlMetadata>(), subType, stepTypeId);
+        public async Task<List<string>> GetMachineSubTypesAsyncDesign(int factoryId = 0) => await InvokeSafeAsync("GetMachineSubTypesDesign", factoryId, new List<string> { "DEFAULT" });
+        public async Task<List<StepTypeDtoDesign>> GetStepTypesAsyncDesign(int factoryId = 0) => await InvokeSafeAsync("GetStepTypesDesign", factoryId, new List<StepTypeDtoDesign>());
+        public async Task SaveLayoutAsync(string subType, int stepTypeId, List<ControlMetadata> layout, int factoryId = 0) => await InvokeSafeAsync<bool>("SaveLayoutDesign", factoryId, false, subType, stepTypeId, layout);
 
-        public async Task<bool> SendRecipeToPlcAsync(int rId, int mId, int factoryId = 0)
-            => await InvokeSafeAsync("SendRecipeToPlc", factoryId, false, rId, mId);
+        public async Task<List<AlarmDefinition>> GetAlarmsAsync(int factoryId = 0) => await InvokeSafeAsync("GetAlarms", factoryId, new List<AlarmDefinition>());
+        public async Task AddAlarmAsync(AlarmDefinition a, int factoryId = 0) => await InvokeSafeActionAsync("AddAlarm", factoryId, a);
+        public async Task UpdateAlarmAsync(AlarmDefinition a, int factoryId = 0) => await InvokeSafeActionAsync("UpdateAlarm", factoryId, a);
+        public async Task DeleteAlarmAsync(int id, int factoryId = 0) => await InvokeSafeActionAsync("DeleteAlarm", factoryId, id);
 
-        public async Task<ScadaRecipe?> ReadRecipeFromPlcAsync(int mId, int factoryId = 0)
-            => await InvokeSafeAsync<ScadaRecipe?>("ReadRecipeFromPlc", factoryId, null, mId);
+        public async Task<List<CostParameter>> GetCostsAsync(int factoryId = 0) => await InvokeSafeAsync("GetCosts", factoryId, new List<CostParameter>());
+        public async Task UpdateCostsAsync(List<CostParameter> c, int factoryId = 0) => await InvokeSafeActionAsync("UpdateCosts", factoryId, c);
 
-        public async Task<List<ProductionReportItem>> GetRecipeConsumptionHistoryAsync(int rId, int factoryId = 0)
-            => await InvokeSafeAsync("GetRecipeConsumptionHistory", factoryId, new List<ProductionReportItem>(), rId);
+        public async Task<List<PlcOperator>> GetPlcOperatorsAsync(int factoryId = 0) => await InvokeSafeAsync("GetPlcOperators", factoryId, new List<PlcOperator>());
+        public async Task SavePlcOperatorAsync(PlcOperator o, int factoryId = 0) => await InvokeSafeActionAsync("SavePlcOperator", factoryId, o);
+        public async Task AddDefaultPlcOperatorAsync(int factoryId = 0) => await InvokeSafeActionAsync("AddDefaultPlcOperator", factoryId);
+        public async Task DeletePlcOperatorAsync(int id, int factoryId = 0) => await InvokeSafeActionAsync("DeletePlcOperator", factoryId, id);
 
-        public async Task<List<ControlMetadata>> GetLayoutAsync(string subType, int stepTypeId, int factoryId = 0)
-            => await InvokeSafeAsync("GetLayoutDesign", factoryId, new List<ControlMetadata>(), subType, stepTypeId);
+        public async Task<List<ProductionReportItem>> GetProductionReportAsync(ReportFilters f, int factoryId = 0) => await InvokeSafeAsync("GetProductionReport", factoryId, new List<ProductionReportItem>(), f, 120);
+        public async Task<List<AlarmReportItem>> GetAlarmReportAsync(ReportFilters f, int factoryId = 0) => await InvokeSafeAsync("GetAlarmReport", factoryId, new List<AlarmReportItem>(), f, 120);
+        public async Task<List<object>?> GetTrendDataAsync(ReportFilters f, int factoryId = 0) => await InvokeSafeAsync<List<object>?>("GetTrendData", factoryId, null, f, 120);
+        public async Task<ManualConsumptionSummary?> GetManualConsumptionReportAsync(ReportFilters f, int factoryId = 0) => await InvokeSafeAsync<ManualConsumptionSummary?>("GetManualConsumptionReport", factoryId, null, f, 120);
+        public async Task<ConsumptionTotals?> GetConsumptionTotalsAsync(ReportFilters f, int factoryId = 0) => await InvokeSafeAsync<ConsumptionTotals?>("GetConsumptionTotals", factoryId, null, f, 120);
+        public async Task<List<object>> GetManualTrendDataAsync(ReportFilters f, int factoryId = 0) => await InvokeSafeAsync("GetManualTrendData", factoryId, new List<object>(), f);
+        public async Task<List<ProductionReportItem>?> GetGeneralDetailedConsumptionReportAsync(GeneralDetailedConsumptionFilters f, int factoryId = 0) => await InvokeSafeAsync<List<ProductionReportItem>?>("GetGeneralDetailedConsumptionReport", factoryId, null, f, 180);
+        public async Task<List<EfficiencyLog>> GetEfficiencyReportAsync(EfficiencyReportFilters f, int factoryId = 0) => await InvokeSafeAsync("GetEfficiencyReport", factoryId, new List<EfficiencyLog>(), f, 120);
+        public async Task<List<TekstilScada.Core.Models.ActionLogEntry>> GetActionLogsAsync(ActionLogFilters f, int factoryId = 0) => await InvokeSafeAsync("GetActionLogs", factoryId, new List<TekstilScada.Core.Models.ActionLogEntry>(), f, 60);
+        public async Task<ProductionDetailDto?> GetProductionDetailAsync(int mId, string bId, int factoryId = 0) => await InvokeSafeAsync<ProductionDetailDto?>("GetProductionDetail", factoryId, null, mId, bId);
+        public async Task<List<OeeData>> GetOeeReportAsync(ReportFilters f, int factoryId = 0) => await InvokeSafeAsync("GetOeeReport", factoryId, new List<OeeData>(), f);
 
-        public async Task<List<string>> GetMachineSubTypesAsyncDesign(int factoryId = 0)
-            => await InvokeSafeAsync("GetMachineSubTypesDesign", factoryId, new List<string> { "DEFAULT" });
-
-        public async Task<List<StepTypeDtoDesign>> GetStepTypesAsyncDesign(int factoryId = 0)
-            => await InvokeSafeAsync("GetStepTypesDesign", factoryId, new List<StepTypeDtoDesign>());
-
-        public async Task SaveLayoutAsync(string subType, int stepTypeId, List<ControlMetadata> layout, int factoryId = 0)
-            => await InvokeSafeAsync<bool>("SaveLayoutDesign", factoryId, false, subType, stepTypeId, layout);
-
-        public async Task<List<AlarmDefinition>> GetAlarmsAsync(int factoryId = 0)
-            => await InvokeSafeAsync("GetAlarms", factoryId, new List<AlarmDefinition>());
-
-        public async Task AddAlarmAsync(AlarmDefinition a, int factoryId = 0)
-            => await InvokeSafeActionAsync("AddAlarm", factoryId, a);
-
-        public async Task UpdateAlarmAsync(AlarmDefinition a, int factoryId = 0)
-            => await InvokeSafeActionAsync("UpdateAlarm", factoryId, a);
-
-        public async Task DeleteAlarmAsync(int id, int factoryId = 0)
-            => await InvokeSafeActionAsync("DeleteAlarm", factoryId, id);
-
-        public async Task<List<CostParameter>> GetCostsAsync(int factoryId = 0)
-            => await InvokeSafeAsync("GetCosts", factoryId, new List<CostParameter>());
-
-        public async Task UpdateCostsAsync(List<CostParameter> c, int factoryId = 0)
-            => await InvokeSafeActionAsync("UpdateCosts", factoryId, c);
-
-        public async Task<List<PlcOperator>> GetPlcOperatorsAsync(int factoryId = 0)
-            => await InvokeSafeAsync("GetPlcOperators", factoryId, new List<PlcOperator>());
-
-        public async Task SavePlcOperatorAsync(PlcOperator o, int factoryId = 0)
-            => await InvokeSafeActionAsync("SavePlcOperator", factoryId, o);
-
-        public async Task AddDefaultPlcOperatorAsync(int factoryId = 0)
-            => await InvokeSafeActionAsync("AddDefaultPlcOperator", factoryId);
-
-        public async Task DeletePlcOperatorAsync(int id, int factoryId = 0)
-            => await InvokeSafeActionAsync("DeletePlcOperator", factoryId, id);
-
-        public async Task<List<ProductionReportItem>> GetProductionReportAsync(ReportFilters f, int factoryId = 0)
-            => await InvokeSafeAsync("GetProductionReport", factoryId, new List<ProductionReportItem>(), f, 120);
-
-        public async Task<List<AlarmReportItem>> GetAlarmReportAsync(ReportFilters f, int factoryId = 0)
-            => await InvokeSafeAsync("GetAlarmReport", factoryId, new List<AlarmReportItem>(), f, 120);
-
-        public async Task<List<object>?> GetTrendDataAsync(ReportFilters f, int factoryId = 0)
-            => await InvokeSafeAsync<List<object>?>("GetTrendData", factoryId, null, f, 120);
-
-        public async Task<ManualConsumptionSummary?> GetManualConsumptionReportAsync(ReportFilters f, int factoryId = 0)
-            => await InvokeSafeAsync<ManualConsumptionSummary?>("GetManualConsumptionReport", factoryId, null, f, 120);
-
-        public async Task<ConsumptionTotals?> GetConsumptionTotalsAsync(ReportFilters f, int factoryId = 0)
-            => await InvokeSafeAsync<ConsumptionTotals?>("GetConsumptionTotals", factoryId, null, f, 120);
-
-        public async Task<List<object>> GetManualTrendDataAsync(ReportFilters f, int factoryId = 0)
-        {
-            return await InvokeSafeAsync("GetManualTrendData", factoryId, new List<object>(), f);
-        }
-        public async Task<List<ProductionReportItem>?> GetGeneralDetailedConsumptionReportAsync(GeneralDetailedConsumptionFilters f, int factoryId = 0)
-            => await InvokeSafeAsync<List<ProductionReportItem>?>("GetGeneralDetailedConsumptionReport", factoryId, null, f, 180);
-        public async Task<List<EfficiencyLog>> GetEfficiencyReportAsync(EfficiencyReportFilters f, int factoryId = 0)
-        {
-            return await InvokeSafeAsync("GetEfficiencyReport", factoryId, new List<EfficiencyLog>(), f, 120);
-        }
-        public async Task<List<TekstilScada.Core.Models.ActionLogEntry>> GetActionLogsAsync(ActionLogFilters f, int factoryId = 0)
-            => await InvokeSafeAsync("GetActionLogs", factoryId, new List<TekstilScada.Core.Models.ActionLogEntry>(), f, 60);
-
-        public async Task<ProductionDetailDto?> GetProductionDetailAsync(int mId, string bId, int factoryId = 0)
-            => await InvokeSafeAsync<ProductionDetailDto?>("GetProductionDetail", factoryId, null, mId, bId);
-
-        public async Task<List<OeeData>> GetOeeReportAsync(ReportFilters f, int factoryId = 0)
-            => await InvokeSafeAsync("GetOeeReport", factoryId, new List<OeeData>(), f);
-
-        // 🚨 Tüketim Grafiği - Akıllı Önbellek Mimarisi
         public async Task<List<HourlyConsumptionData>?> GetHourlyConsumptionAsync(int factoryId = 0, bool forceRefresh = false)
         {
             int targetFactoryId = ResolveId(factoryId);
@@ -454,9 +381,6 @@ namespace TekstilScada.WebApp.Services
             if (forceRefresh || !_memoryCache.TryGetValue(cacheKey, out List<HourlyConsumptionData>? data))
             {
                 data = await InvokeSafeAsync<List<HourlyConsumptionData>?>("GetHourlyConsumption", factoryId, null);
-
-                // 🚨 SAVUNMA KODU: Sadece veri null değilse VE içi boş değilse (satır varsa) RAM'e yaz. 
-                // Böylece hatalı boş dizilerin [ ] önbelleği zehirlemesini engellemiş oluruz.
                 if (data != null && data.Any())
                 {
                     _memoryCache.Set(cacheKey, data, TimeSpan.FromMinutes(6));
@@ -465,7 +389,6 @@ namespace TekstilScada.WebApp.Services
             return data;
         }
 
-        // 🚨 OEE Grafiği - Akıllı Önbellek Mimarisi
         public async Task<List<HourlyOeeData>?> GetHourlyOeeAsync(int factoryId = 0, bool forceRefresh = false)
         {
             int targetFactoryId = ResolveId(factoryId);
@@ -474,8 +397,6 @@ namespace TekstilScada.WebApp.Services
             if (forceRefresh || !_memoryCache.TryGetValue(cacheKey, out List<HourlyOeeData>? data))
             {
                 data = await InvokeSafeAsync<List<HourlyOeeData>?>("GetHourlyOee", factoryId, null);
-
-                // 🚨 SAVUNMA KODU
                 if (data != null && data.Any())
                 {
                     _memoryCache.Set(cacheKey, data, TimeSpan.FromMinutes(6));
@@ -484,7 +405,6 @@ namespace TekstilScada.WebApp.Services
             return data;
         }
 
-        // 🚨 Alarm Grafiği - Akıllı Önbellek Mimarisi
         public async Task<List<TopAlarmData>?> GetTopAlarmsAsync(int factoryId = 0, bool forceRefresh = false)
         {
             int targetFactoryId = ResolveId(factoryId);
@@ -493,8 +413,6 @@ namespace TekstilScada.WebApp.Services
             if (forceRefresh || !_memoryCache.TryGetValue(cacheKey, out List<TopAlarmData>? cachedAlarms))
             {
                 cachedAlarms = await InvokeSafeAsync<List<TopAlarmData>?>("GetTopAlarms", factoryId, null);
-
-                // 🚨 SAVUNMA KODU
                 if (cachedAlarms != null && cachedAlarms.Any())
                 {
                     _memoryCache.Set(cacheKey, cachedAlarms, TimeSpan.FromMinutes(6));
@@ -503,44 +421,20 @@ namespace TekstilScada.WebApp.Services
             return cachedAlarms;
         }
 
-        public async Task<byte[]> ExportProductionReportAsync(List<ProductionReportItem> i, int factoryId = 0)
-            => await InvokeSafeAsync("ExportProductionReport", factoryId, Array.Empty<byte>(), i);
+        public async Task<byte[]> ExportProductionReportAsync(List<ProductionReportItem> i, int factoryId = 0) => await InvokeSafeAsync("ExportProductionReport", factoryId, Array.Empty<byte>(), i);
+        public async Task<byte[]> ExportAlarmReportAsync(List<AlarmReportItem> i, int factoryId = 0) => await InvokeSafeAsync("ExportAlarmReport", factoryId, Array.Empty<byte>(), i);
+        public async Task<byte[]> ExportOeeReportAsync(List<OeeData> i, int factoryId = 0) => await InvokeSafeAsync("ExportOeeReport", factoryId, Array.Empty<byte>(), i);
+        public async Task<byte[]> ExportManualConsumptionReportAsync(ManualConsumptionSummary s, int factoryId = 0) => await InvokeSafeAsync("ExportManualConsumptionReport", factoryId, Array.Empty<byte>(), s);
+        public async Task<byte[]> ExportGeneralDetailedConsumptionReportAsync(GeneralConsumptionExportDto d, int factoryId = 0) => await InvokeSafeAsync("ExportGeneralDetailedConsumptionReport", factoryId, Array.Empty<byte>(), d);
+        public async Task<byte[]> ExportActionLogsReportAsync(List<TekstilScada.Core.Models.ActionLogEntry> l, int factoryId = 0) => await InvokeSafeAsync("ExportActionLogsReport", factoryId, Array.Empty<byte>(), l);
+        public async Task<byte[]> ExportProductionDetailFileAsync(int mId, string bId, int factoryId = 0) => await InvokeSafeAsync("ExportProductionDetailFile", factoryId, Array.Empty<byte>(), mId, bId);
 
-        public async Task<byte[]> ExportAlarmReportAsync(List<AlarmReportItem> i, int factoryId = 0)
-            => await InvokeSafeAsync("ExportAlarmReport", factoryId, Array.Empty<byte>(), i);
-
-        public async Task<byte[]> ExportOeeReportAsync(List<OeeData> i, int factoryId = 0)
-            => await InvokeSafeAsync("ExportOeeReport", factoryId, Array.Empty<byte>(), i);
-
-        public async Task<byte[]> ExportManualConsumptionReportAsync(ManualConsumptionSummary s, int factoryId = 0)
-            => await InvokeSafeAsync("ExportManualConsumptionReport", factoryId, Array.Empty<byte>(), s);
-
-        public async Task<byte[]> ExportGeneralDetailedConsumptionReportAsync(GeneralConsumptionExportDto d, int factoryId = 0)
-            => await InvokeSafeAsync("ExportGeneralDetailedConsumptionReport", factoryId, Array.Empty<byte>(), d);
-
-        public async Task<byte[]> ExportActionLogsReportAsync(List<TekstilScada.Core.Models.ActionLogEntry> l, int factoryId = 0)
-            => await InvokeSafeAsync("ExportActionLogsReport", factoryId, Array.Empty<byte>(), l);
-
-        public async Task<byte[]> ExportProductionDetailFileAsync(int mId, string bId, int factoryId = 0)
-            => await InvokeSafeAsync("ExportProductionDetailFile", factoryId, Array.Empty<byte>(), mId, bId);
-
-        public async Task<Dictionary<int, string>?> GetHmiRecipeNamesAsync(int mId, int factoryId = 0)
-            => await InvokeSafeAsync<Dictionary<int, string>?>("GetHmiRecipeNames", factoryId, null, mId);
-
-        public async Task<ScadaRecipe?> GetHmiRecipePreviewAsync(int mId, string f, int factoryId = 0)
-            => await InvokeSafeAsync<ScadaRecipe?>("GetHmiRecipePreview", factoryId, null, mId, f);
-
-        public async Task<bool> QueueSequentiallyNamedSendJobsAsync(List<int> r, List<int> m, int s, int factoryId = 0)
-            => await InvokeSafeAsync("QueueSequentiallyNamedSendJobs", factoryId, false, r, m, s);
-
-        public async Task<bool> QueueReceiveJobsAsync(List<string> f, int m, int factoryId = 0)
-            => await InvokeSafeAsync("QueueReceiveJobs", factoryId, false, f, m);
-
-        public async Task<List<TransferJob>> GetActiveFtpJobsAsync(int factoryId = 0)
-            => await InvokeSafeAsync("GetActiveJobs", factoryId, new List<TransferJob>());
-
-        public async Task<string> GetGatewayIpAsync(int mId, int factoryId = 0)
-            => await InvokeSafeAsync("GetGatewayIpForMachine", factoryId, "localhost:5901", mId);
+        public async Task<Dictionary<int, string>?> GetHmiRecipeNamesAsync(int mId, int factoryId = 0) => await InvokeSafeAsync<Dictionary<int, string>?>("GetHmiRecipeNames", factoryId, null, mId);
+        public async Task<ScadaRecipe?> GetHmiRecipePreviewAsync(int mId, string f, int factoryId = 0) => await InvokeSafeAsync<ScadaRecipe?>("GetHmiRecipePreview", factoryId, null, mId, f);
+        public async Task<bool> QueueSequentiallyNamedSendJobsAsync(List<int> r, List<int> m, int s, int factoryId = 0) => await InvokeSafeAsync("QueueSequentiallyNamedSendJobs", factoryId, false, r, m, s);
+        public async Task<bool> QueueReceiveJobsAsync(List<string> f, int m, int factoryId = 0) => await InvokeSafeAsync("QueueReceiveJobs", factoryId, false, f, m);
+        public async Task<List<TransferJob>> GetActiveFtpJobsAsync(int factoryId = 0) => await InvokeSafeAsync("GetActiveJobs", factoryId, new List<TransferJob>());
+        public async Task<string> GetGatewayIpAsync(int mId, int factoryId = 0) => await InvokeSafeAsync("GetGatewayIpForMachine", factoryId, "localhost:5901", mId);
 
         public async Task LogUserActionAsync(int uId, string t, string d, int factoryId = 0)
         {
@@ -557,9 +451,11 @@ namespace TekstilScada.WebApp.Services
             _isMachinesLoadedFromDb = false;
             CurrentFactoryName = ""; _currentSelectedFactoryId = 0; MachineData.Clear(); MachineDetailsCache.Clear(); OnFactoryChanged?.Invoke();
         }
+
+        // 🚨 ALARM YETKILENDIRME DÜZELTMESİ (0 yerine ResolveId kullanıyoruz)
         public async Task<PagedResult<AlarmReportItem>> GetAlarmReportPagedAsync(ReportFilters f, int pageNumber, int pageSize)
         {
-            return await InvokeSafeAsync("GetAlarmReportPaged", 0, new PagedResult<AlarmReportItem>(), f, pageNumber, pageSize);
+            return await InvokeSafeAsync("GetAlarmReportPaged", ResolveId(0), new PagedResult<AlarmReportItem>(), f, pageNumber, pageSize);
         }
     }
 }

@@ -188,7 +188,7 @@
                     </PagerContent>
                 </MudDataGrid>
                 break;
-                
+
             case "verimlilik":
                 <MudCard Class="mb-4" Elevation="3" Style="background-color: #ffffff;">
                     <MudCardContent>
@@ -628,7 +628,7 @@
     private ReportFilters manualFilters = new();
     private List<ManualConsumptionSummary>? manualConsumptionReports;
     private IEnumerable<int> _selectedManualMachineIds { get; set; } = new HashSet<int>();
-    private ReportFilters generalConsumptionFilters = new();
+    private GeneralDetailedConsumptionFilters generalConsumptionFilters = new();
     private List<ProductionReportItem>? generalDetailedConsumptionReport;
     private IEnumerable<int> _selectedGeneralMachineIds { get; set; } = new HashSet<int>();
     private DateRange _trendDateRange = new DateRange(DateTime.Now.Date, DateTime.Now.Date);
@@ -643,7 +643,65 @@
     private DateRange _actionDateRange = new DateRange(DateTime.Now.Date.AddDays(-7), DateTime.Now.Date);
     private string _searchStringAlarm;
     private string _searchStringAction;
-    private DateTime GetEndOfDay(DateTime date) => date.Date.AddDays(1).AddTicks(-1);
+
+    // 🚨 DÜZELTME: AddTicks(-1) yerine AddSeconds(-1) kullanıldı. (SQL DateTime Hassasiyet Sızıntısı Engellendi)
+    private DateTime GetEndOfDay(DateTime date) => date.Date.AddDays(1).AddSeconds(-1);
+
+    private ReportFilters BuildProductionFilters()
+    {
+        return new ReportFilters
+        {
+            StartTime = filters.StartTime.Date,
+            EndTime = GetEndOfDay(filters.EndTime),
+            MachineId = selectedMachineId == 0 ? (int?)null : selectedMachineId,
+            BatchNo = string.IsNullOrWhiteSpace(filters.BatchNo) ? null : filters.BatchNo.Trim(),
+            RecipeName = string.IsNullOrWhiteSpace(filters.RecipeName) ? null : filters.RecipeName.Trim(),
+            SiparisNo = string.IsNullOrWhiteSpace(filters.SiparisNo) ? null : filters.SiparisNo.Trim(),
+            MusteriNo = string.IsNullOrWhiteSpace(filters.MusteriNo) ? null : filters.MusteriNo.Trim(),
+            OperatorName = string.IsNullOrWhiteSpace(filters.OperatorName) ? null : filters.OperatorName.Trim()
+        };
+    }
+
+    private ReportFilters BuildAlarmFilters()
+    {
+        return new ReportFilters
+        {
+            StartTime = alarmFilters.StartTime.Date,
+            EndTime = GetEndOfDay(alarmFilters.EndTime),
+            MachineId = selectedAlarmMachineId == 0 ? (int?)null : selectedAlarmMachineId
+        };
+    }
+
+    private ReportFilters BuildManualMachineFilter(int machineId)
+    {
+        return new ReportFilters
+        {
+            StartTime = manualFilters.StartTime.Date,
+            EndTime = GetEndOfDay(manualFilters.EndTime),
+            MachineId = machineId
+        };
+    }
+
+    private GeneralDetailedConsumptionFilters BuildGeneralConsumptionFilters()
+    {
+        return new GeneralDetailedConsumptionFilters
+        {
+            StartTime = generalConsumptionFilters.StartTime.Date,
+            EndTime = GetEndOfDay(generalConsumptionFilters.EndTime),
+            MachineIds = _selectedGeneralMachineIds?.Distinct().ToList() ?? new List<int>()
+        };
+    }
+
+    private ActionLogFilters BuildActionLogFilters()
+    {
+        return new ActionLogFilters
+        {
+            StartTime = actionLogFilters.StartTime.Date,
+            EndTime = GetEndOfDay(actionLogFilters.EndTime),
+            Username = string.IsNullOrWhiteSpace(actionLogFilters.Username) ? null : actionLogFilters.Username.Trim(),
+            Details = string.IsNullOrWhiteSpace(actionLogFilters.Details) ? null : actionLogFilters.Details.Trim()
+        };
+    }
 
     private class TrendProcessDataPoint
     {
@@ -720,13 +778,23 @@
         }
 
         UpdateFiltersFromDateRanges();
-        var pagedData = await ScadaDataService.GetAlarmReportPagedAsync(alarmFilters, state.Page, state.PageSize);
+        var effectiveFilters = BuildAlarmFilters();
+        alarmFilters = effectiveFilters;
 
-        return new GridData<AlarmReportItem>
+        try
         {
-            TotalItems = pagedData.TotalCount,
-            Items = pagedData.Items
-        };
+            var pagedData = await ScadaDataService.GetAlarmReportPagedAsync(effectiveFilters, state.Page, state.PageSize);
+            return new GridData<AlarmReportItem>
+            {
+                TotalItems = pagedData?.TotalCount ?? 0,
+                Items = pagedData?.Items ?? new List<AlarmReportItem>()
+            };
+        }
+        catch (Exception ex)
+        {
+            Console.WriteLine($"Alarm raporu yükleme hatası: {ex}");
+            return new GridData<AlarmReportItem> { TotalItems = 0, Items = new List<AlarmReportItem>() };
+        }
     }
 
     private async Task OnAlarmReportButtonClick()
@@ -837,7 +905,7 @@
     private IEnumerable<EfficiencyLog> GetFilteredEfficiencyData()
     {
         if (efficiencyReports == null) return Array.Empty<EfficiencyLog>();
-    
+
         if (string.IsNullOrWhiteSpace(_quickFilterEfficiency))
             return efficiencyReports;
 
@@ -871,18 +939,8 @@
 
         try
         {
-            var effectiveFilters = new ReportFilters
-            {
-                StartTime = filters.StartTime.Date,
-                // 🚨 KESİN DÜZELTME 1: trendFilters copy-paste hatası filters olarak düzeltildi
-                EndTime = GetEndOfDay(filters.EndTime), 
-                MachineId = selectedMachineId == 0 ? (int?)null : selectedMachineId,
-                BatchNo = filters.BatchNo,
-                RecipeName = filters.RecipeName,
-                SiparisNo = filters.SiparisNo,
-                MusteriNo = filters.MusteriNo,
-                OperatorName = filters.OperatorName
-            };
+            var effectiveFilters = BuildProductionFilters();
+            filters = effectiveFilters;
             reportItems = await ScadaDataService.GetProductionReportAsync(effectiveFilters);
         }
         catch { }
@@ -895,6 +953,7 @@
         if (_dateRange.End.HasValue) filters.EndTime = _dateRange.End.Value;
         if (_alarmDateRange.Start.HasValue) alarmFilters.StartTime = _alarmDateRange.Start.Value;
         if (_alarmDateRange.End.HasValue) alarmFilters.EndTime = _alarmDateRange.End.Value;
+        alarmFilters.MachineId = selectedAlarmMachineId == 0 ? (int?)null : selectedAlarmMachineId;
         if (_actionDateRange.Start.HasValue) actionLogFilters.StartTime = _actionDateRange.Start.Value;
         if (_actionDateRange.End.HasValue) actionLogFilters.EndTime = _actionDateRange.End.Value;
         if (_trendDateRange.Start.HasValue) trendFilters.StartTime = _trendDateRange.Start.Value;
@@ -905,7 +964,6 @@
         if (_generalDateRange.End.HasValue) generalConsumptionFilters.EndTime = _generalDateRange.End.Value;
     }
 
-    // 🚨 KESİN DÜZELTME 2: Kurutma Makinesi tanıma kuralı eklendi
     private bool IsDryerMachine(int machineId)
     {
         if (ScadaDataService.MachineDetailsCache.TryGetValue(machineId, out var dbMachine))
@@ -946,9 +1004,9 @@
 
                     if (fullData == null || !fullData.Any()) return null;
 
-                    // 🚨 KESİN DÜZELTME 3: Kurutma ve Yıkama ayrımına göre dinamik bölme kuralı entegre edildi
+                    // 🚨 DÜZELTME: Kurutma ve Yıkama ayrımına göre dinamik bölme kuralı entegre edildi
                     bool isDry = IsDryerMachine(selectedTrendMachineIdInt);
-                    decimal divisor = isDry ? 10.0m : 10.0m;
+                    decimal divisor = isDry ? 1.0m : 10.0m;
 
                     foreach (var point in fullData)
                     {
@@ -1006,9 +1064,17 @@
         finally { isLoading = false; StateHasChanged(); }
     }
 
-    private void ChangeTab(string tabName)
+    // 🚨 DÜZELTME: Sekme değiştirirken Chart temizliği
+    private async Task ChangeTab(string tabName)
     {
         activeTab = tabName;
+
+        try
+        {
+            await JSRuntime.InvokeVoidAsync("destroyChart", "efficiencyTimelineChart");
+            await JSRuntime.InvokeVoidAsync("destroyChart", "efficiencyPieChart");
+        }
+        catch { /* JS tarafı hazır değilse sessizce geç */ }
 
         if (tabName != "uretim") reportItems = null;
         if (tabName != "trend") { trendDataPoints = null; shouldRenderChart = false; }
@@ -1068,7 +1134,9 @@
 
         try
         {
-            var effectiveFilters = new GeneralDetailedConsumptionFilters { StartTime = generalConsumptionFilters.StartTime.Date, EndTime = GetEndOfDay(generalConsumptionFilters.EndTime), MachineIds = _selectedGeneralMachineIds.ToList() };
+            var effectiveFilters = BuildGeneralConsumptionFilters();
+            generalConsumptionFilters.StartTime = effectiveFilters.StartTime;
+            generalConsumptionFilters.EndTime = effectiveFilters.EndTime;
             generalDetailedConsumptionReport = await ScadaDataService.GetGeneralDetailedConsumptionReportAsync(effectiveFilters);
         }
         catch { }
@@ -1084,7 +1152,8 @@
 
         try
         {
-            var effectiveFilters = new ActionLogFilters { StartTime = actionLogFilters.StartTime.Date, EndTime = GetEndOfDay(actionLogFilters.EndTime), Username = actionLogFilters.Username, Details = actionLogFilters.Details };
+            var effectiveFilters = BuildActionLogFilters();
+            actionLogFilters = effectiveFilters;
             actionLogs = await ScadaDataService.GetActionLogsAsync(effectiveFilters);
         }
         catch { }
@@ -1094,13 +1163,8 @@
     private async Task ExportAlarmsToExcel()
     {
         UpdateFiltersFromDateRanges();
-
-        var exportFilters = new ReportFilters
-        {
-            StartTime = alarmFilters.StartTime.Date,
-            EndTime = GetEndOfDay(alarmFilters.EndTime),
-            MachineId = selectedAlarmMachineId == 0 ? (int?)null : selectedAlarmMachineId
-        };
+        var exportFilters = BuildAlarmFilters();
+        alarmFilters = exportFilters;
 
         isLoading = true;
         await InvokeAsync(StateHasChanged);
@@ -1108,11 +1172,20 @@
         try
         {
             var allAlarms = await ScadaDataService.GetAlarmReportAsync(exportFilters);
-            await ExportHelper(async () => await ScadaDataService.ExportAlarmReportAsync(allAlarms), "Alarm_Raporu");
+            if (allAlarms == null || !allAlarms.Any())
+            {
+                await JSRuntime.InvokeVoidAsync("alert", Loc["IndirilecekVeriYok"].Value);
+                return;
+            }
+
+            var excelBytes = await ScadaDataService.ExportAlarmReportAsync(allAlarms);
+            await SaveExcelFileAsync(excelBytes, "Alarm_Raporu");
         }
         catch (Exception ex)
         {
+            Console.WriteLine($"Alarm Excel export hatası: {ex}");
             await JSRuntime.InvokeVoidAsync("console.error", "Alarm Export Hatası:", ex.ToString());
+            await JSRuntime.InvokeVoidAsync("alert", Loc["ExcelExportHatasi"].Value);
         }
         finally
         {
@@ -1121,43 +1194,112 @@
         }
     }
 
-    private async Task ExportProductionToExcel() => await ExportHelper(async () => await ScadaDataService.ExportProductionReportAsync(reportItems), "Uretim_Raporu");
+    // 🚨 DÜZELTME: Tekrar DB'ye sormak yerine ekrandaki listeyi gönderir.
+    private async Task ExportProductionToExcel()
+    {
+        if (reportItems == null || !reportItems.Any())
+        {
+            await JSRuntime.InvokeVoidAsync("alert", Loc["IndirilecekVeriYok"].Value);
+            return;
+        }
+
+        await ExportHelperAsync(async () =>
+        {
+            return await ScadaDataService.ExportProductionReportAsync(reportItems);
+        }, "Uretim_Raporu");
+    }
 
     private async Task ExportManualConsumptionToExcel()
     {
-        if (manualConsumptionReports == null || !manualConsumptionReports.Any()) return;
-
-        var combinedSummary = new ManualConsumptionSummary
+        if (manualConsumptionReports == null || !manualConsumptionReports.Any())
         {
-            Makine = "Total Selected",
-            RaporAraligi = manualConsumptionReports.First().RaporAraligi,
-            ToplamManuelSure = "-",
-            ToplamSuTuketimi_Litre = manualConsumptionReports.Sum(x => x?.ToplamSuTuketimi_Litre ?? 0),
-            ToplamElektrikTuketimi_kW = manualConsumptionReports.Sum(x => x?.ToplamElektrikTuketimi_kW ?? 0),
-            ToplamBuharTuketimi_kg = manualConsumptionReports.Sum(x => x?.ToplamBuharTuketimi_kg ?? 0)
-        };
+            await JSRuntime.InvokeVoidAsync("alert", Loc["IndirilecekVeriYok"].Value);
+            return;
+        }
 
-        await ExportHelper(async () => await ScadaDataService.ExportManualConsumptionReportAsync(combinedSummary), "Manuel_Tuketim_Ozet");
+        var machineIds = _selectedManualMachineIds.Distinct().ToList();
+        await ExportHelperAsync(async () =>
+        {
+            var combinedSummary = new ManualConsumptionSummary
+            {
+                Makine = machineIds.Count == 1 && manualConsumptionReports.Count == 1 ? manualConsumptionReports[0].Makine : "Total Selected",
+                RaporAraligi = manualConsumptionReports.First().RaporAraligi,
+                ToplamManuelSure = "-",
+                ToplamSuTuketimi_Litre = manualConsumptionReports.Sum(x => x?.ToplamSuTuketimi_Litre ?? 0),
+                ToplamElektrikTuketimi_kW = manualConsumptionReports.Sum(x => x?.ToplamElektrikTuketimi_kW ?? 0),
+                ToplamBuharTuketimi_kg = manualConsumptionReports.Sum(x => x?.ToplamBuharTuketimi_kg ?? 0)
+            };
+
+            return await ScadaDataService.ExportManualConsumptionReportAsync(combinedSummary);
+        }, "Manuel_Tuketim_Ozet");
     }
 
-    private async Task ExportGeneralDetailedConsumptionToExcel() => await ExportHelper(async () => await ScadaDataService.ExportGeneralDetailedConsumptionReportAsync(new GeneralConsumptionExportDto { Items = generalDetailedConsumptionReport, ConsumptionType = selectedConsumptionType }), "Genel_Tuketim_Detay");
-    
-    private async Task ExportActionLogsToExcel() => await ExportHelper(async () => await ScadaDataService.ExportActionLogsReportAsync(actionLogs), "Eylem_Kayitlari_Raporu");
+    private async Task ExportGeneralDetailedConsumptionToExcel()
+    {
+        if (generalDetailedConsumptionReport == null || !generalDetailedConsumptionReport.Any())
+        {
+            await JSRuntime.InvokeVoidAsync("alert", Loc["IndirilecekVeriYok"].Value);
+            return;
+        }
 
-    private async Task ExportHelper(Func<Task<byte[]>> exportFunc, string fileNamePrefix)
+        await ExportHelperAsync(async () =>
+        {
+            return await ScadaDataService.ExportGeneralDetailedConsumptionReportAsync(
+                new GeneralConsumptionExportDto
+                {
+                    Items = generalDetailedConsumptionReport,
+                    ConsumptionType = selectedConsumptionType
+                });
+        }, "Genel_Tuketim_Detay");
+    }
+
+    private async Task ExportActionLogsToExcel()
+    {
+        if (actionLogs == null || !actionLogs.Any())
+        {
+            await JSRuntime.InvokeVoidAsync("alert", Loc["IndirilecekVeriYok"].Value);
+            return;
+        }
+
+        await ExportHelperAsync(async () =>
+        {
+            return await ScadaDataService.ExportActionLogsReportAsync(actionLogs);
+        }, "Eylem_Kayitlari_Raporu");
+    }
+
+    private async Task ExportHelperAsync(Func<Task<byte[]>> exportFunc, string fileNamePrefix)
     {
         isLoading = true;
         await InvokeAsync(StateHasChanged);
+
         try
         {
             var excelBytes = await exportFunc();
-            if (excelBytes.Length > 0)
-                await JSRuntime.InvokeVoidAsync("saveAsFile", $"{fileNamePrefix}_{DateTime.Now:yyyyMMdd_HHmmss}.xlsx", Convert.ToBase64String(excelBytes));
-            else
-                await JSRuntime.InvokeVoidAsync("alert", Loc["IndirilecekVeriYok"].Value);
+            await SaveExcelFileAsync(excelBytes, fileNamePrefix);
         }
-        catch (Exception ex) { await JSRuntime.InvokeVoidAsync("console.error", Loc["ExcelExportHatasi"].Value, ex.ToString()); }
-        finally { isLoading = false; await InvokeAsync(StateHasChanged); }
+        catch (Exception ex)
+        {
+            Console.WriteLine($"Excel export hatası ({fileNamePrefix}): {ex}");
+            await JSRuntime.InvokeVoidAsync("console.error", Loc["ExcelExportHatasi"].Value, ex.ToString());
+            await JSRuntime.InvokeVoidAsync("alert", Loc["ExcelExportHatasi"].Value);
+        }
+        finally
+        {
+            isLoading = false;
+            await InvokeAsync(StateHasChanged);
+        }
+    }
+
+    private async Task SaveExcelFileAsync(byte[]? excelBytes, string fileNamePrefix)
+    {
+        if (excelBytes == null || excelBytes.Length == 0)
+        {
+            await JSRuntime.InvokeVoidAsync("alert", Loc["IndirilecekVeriYok"].Value);
+            return;
+        }
+
+        var fileName = $"{fileNamePrefix}_{DateTime.Now:yyyyMMdd_HHmmss}.xlsx";
+        await JSRuntime.InvokeVoidAsync("saveAsFile", fileName, Convert.ToBase64String(excelBytes));
     }
 
     private async Task GoToProductionDetail(int machineId, string batchId)
