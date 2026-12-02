@@ -3,8 +3,16 @@
 
 <MudPaper Elevation="2" Class="pa-4 mb-3" Style="border-radius: 12px;">
     <div class="d-flex justify-space-between align-center mb-2">
-        <MudText Typo="Typo.subtitle1" Style="font-weight:600;">@Spec.Title</MudText>
         <div>
+            <MudText Typo="Typo.subtitle1" Style="font-weight:700;">@Spec.Title</MudText>
+            @if (!string.IsNullOrWhiteSpace(Spec.XAxisLabel) || !string.IsNullOrWhiteSpace(Spec.YAxisLabel))
+            {
+                <MudText Typo="Typo.caption" Color="Color.Secondary">
+                    @Spec.XAxisLabel @(string.IsNullOrWhiteSpace(Spec.YAxisLabel) ? "" : $"• {Spec.YAxisLabel}")
+                </MudText>
+            }
+        </div>
+        <div class="d-flex align-center">
             @if (ShowPinButton && OnPinClicked.HasDelegate)
             {
                 <MudTooltip Text="Dashboard'a Sabitle">
@@ -26,13 +34,35 @@
         </div>
     </div>
 
-    @if ((Spec.WidgetType == "bar" || Spec.WidgetType == "line") && Spec.Series?.Any() == true)
+    @if (Spec.Series?.Any(s => s.Values.Any()) == true)
+    {
+        var allValues = Spec.Series.SelectMany(s => s.Values).ToList();
+        var maxVal = allValues.Max();
+        var avgVal = allValues.Average();
+
+        <MudGrid Spacing="1" Class="mb-3">
+            <MudItem xs="6">
+                <MudPaper Outlined="true" Class="pa-2">
+                    <MudText Typo="Typo.caption" Color="Color.Secondary">Ortalama</MudText>
+                    <MudText Typo="Typo.body1" Style="font-weight:700;">@avgVal.ToString("N1")</MudText>
+                </MudPaper>
+            </MudItem>
+            <MudItem xs="6">
+                <MudPaper Outlined="true" Class="pa-2">
+                    <MudText Typo="Typo.caption" Color="Color.Secondary">En Yüksek</MudText>
+                    <MudText Typo="Typo.body1" Color="Color.Primary" Style="font-weight:700;">@maxVal.ToString("N1")</MudText>
+                </MudPaper>
+            </MudItem>
+        </MudGrid>
+    }
+
+    @if ((Spec.WidgetType == "bar" || Spec.WidgetType == "line") && Spec.Series?.Any(s => s.Categories.Any() && s.Values.Any()) == true)
     {
         var chartType = Spec.WidgetType == "line" ? ChartType.Line : ChartType.Bar;
         var labels = Spec.Series.First().Categories.ToArray();
         var chartSeries = Spec.Series.Select(s => new ChartSeries
         {
-            Name = s.Name,
+            Name = string.IsNullOrWhiteSpace(s.Name) ? "Değer" : s.Name,
             Data = s.Values.ToArray()
         }).ToList();
 
@@ -40,9 +70,9 @@
                   ChartSeries="@chartSeries"
                   XAxisLabels="@labels"
                   Width="100%"
-                  Height="260px" />
+                  Height="250px" />
     }
-    else if (Spec.WidgetType == "pie" && Spec.Series?.Any() == true)
+    else if (Spec.WidgetType == "pie" && Spec.Series?.Any(s => s.Categories.Any() && s.Values.Any()) == true)
     {
         var first = Spec.Series.First();
         <MudChart ChartType="ChartType.Pie"
@@ -51,10 +81,11 @@
                   Width="100%"
                   Height="250px" />
     }
-    else if (Spec.TableRows?.Any() == true)
+
+    @if (Spec.TableRows?.Any() == true)
     {
         var headers = Spec.TableRows.First().Keys.ToList();
-        <MudSimpleTable Dense="true" Hover="true" Striped="true" Style="overflow-x:auto;">
+        <MudSimpleTable Dense="true" Hover="true" Striped="true" Class="mt-3" Style="overflow-x:auto;">
             <thead>
                 <tr>
                     @foreach (var h in headers)
@@ -64,34 +95,13 @@
                 </tr>
             </thead>
             <tbody>
-                @foreach (var row in Spec.TableRows)
+                @foreach (var row in Spec.TableRows.Take(10))
                 {
                     <tr>
                         @foreach (var h in headers)
                         {
                             <td>@(row.TryGetValue(h, out var val) ? val?.ToString() : "")</td>
                         }
-                    </tr>
-                }
-            </tbody>
-        </MudSimpleTable>
-    }
-    else if (Spec.Series?.Any() == true)
-    {
-        var first = Spec.Series.First();
-        <MudSimpleTable Dense="true" Hover="true" Striped="true">
-            <thead>
-                <tr>
-                    <th>@Spec.XAxisLabel</th>
-                    <th>@Spec.YAxisLabel</th>
-                </tr>
-            </thead>
-            <tbody>
-                @for (int i = 0; i < first.Categories.Count; i++)
-                {
-                    <tr>
-                        <td>@first.Categories[i]</td>
-                        <td>@(i < first.Values.Count ? first.Values[i].ToString("N2") : "-")</td>
                     </tr>
                 }
             </tbody>

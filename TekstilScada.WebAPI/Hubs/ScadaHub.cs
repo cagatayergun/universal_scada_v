@@ -20,8 +20,17 @@ using static TekstilScada.Core.Core.ExcelExportHelper;
 // 🚨 DIKKAT: Eksik "ReportFilters" tanımı silindi. Artık referans aldığı kütüphanedeki gerçek model kullanılacak.
 
 // --- DTO Sınıfları ---
-public class ReportFilters { public DateTime StartTime { get; set; } public DateTime EndTime { get; set; } public int? MachineId { get; set; } public string? BatchNo { get; set; } }
-
+public class ReportFilters
+{
+    public DateTime StartTime { get; set; }
+    public DateTime EndTime { get; set; }
+    public int? MachineId { get; set; }
+    public string? BatchNo { get; set; }
+    public string? RecipeName { get; set; }
+    public string? SiparisNo { get; set; }
+    public string? MusteriNo { get; set; }
+    public string? OperatorName { get; set; }
+}
 public enum TransferType { Send, Receive }
 public enum TransferStatus { Pending, Transferring, Successful, Failed }
 public class TransferJob { public Guid Id { get; set; } public Machine Machine { get; set; } public ScadaRecipe? LocalRecipe { get; set; } public string? RemoteFileName { get; set; } public string TargetFileName { get; set; } public int RecipeNumber { get; set; } public TransferType OperationType { get; set; } public TransferStatus Status { get; set; } public int Progress { get; set; } public string ErrorMessage { get; set; } public string MachineName => Machine?.MachineName ?? ""; public string RecipeName => OperationType == TransferType.Send ? (!string.IsNullOrEmpty(TargetFileName) ? $"{LocalRecipe?.RecipeName} -> {TargetFileName}" : LocalRecipe?.RecipeName) : RemoteFileName; }

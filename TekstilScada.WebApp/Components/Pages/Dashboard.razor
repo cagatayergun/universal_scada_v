@@ -15,6 +15,7 @@
 @inject NavigationManager NavManager
 @inject IStringLocalizer<SharedResource> Loc
 @inject HttpClient Http
+@inject Blazored.LocalStorage.ILocalStorageService LocalStorage
 @implements IDisposable
 
 <div class="dashboard-container">
@@ -197,7 +198,15 @@
             Console.WriteLine($"AI Widgets Load Error: {ex.Message}");
         }
     }
-
+    private async Task AttachTokenAsync()
+{
+    var token = await LocalStorage.GetItemAsync<string>("authToken");
+    if (!string.IsNullOrWhiteSpace(token))
+    {
+        Http.DefaultRequestHeaders.Authorization =
+            new System.Net.Http.Headers.AuthenticationHeaderValue("Bearer", token.Trim('"'));
+    }
+}
     private async Task DeleteAiWidgetAsync(int widgetId)
     {
         try

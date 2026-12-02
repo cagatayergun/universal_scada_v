@@ -7,13 +7,70 @@ namespace TekstilScada.WebAPI.Repositories
     public class AiRepository
     {
         private readonly string _connectionString;
+        private static bool _tablesEnsured = false;
+        private static readonly object _tableLock = new();
 
         public AiRepository(IConfiguration configuration)
         {
             _connectionString = configuration.GetConnectionString("CentralConnection")
                 ?? throw new InvalidOperationException("CentralConnection bulunamadı.");
+
+            if (!_tablesEnsured)
+            {
+                lock (_tableLock)
+                {
+                    if (!_tablesEnsured)
+                    {
+                        EnsureTables();
+                        _tablesEnsured = true;
+                    }
+                }
+            }
         }
 
+        private void EnsureTables()
+        {
+            const string sql = @"
+        CREATE TABLE IF NOT EXISTS UserAiConversations (
+            Id INT AUTO_INCREMENT PRIMARY KEY,
+            UserId INT NOT NULL,
+            CompanyId INT NOT NULL,
+            FactoryId INT NOT NULL,
+            Title VARCHAR(255) NOT NULL,
+            ContextSummary TEXT NULL,
+            CreatedAt DATETIME DEFAULT CURRENT_TIMESTAMP,
+            UpdatedAt DATETIME DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+            INDEX idx_user_factory (UserId, FactoryId)
+        ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+        CREATE TABLE IF NOT EXISTS UserAiMessages (
+            Id INT AUTO_INCREMENT PRIMARY KEY,
+            ConversationId INT NOT NULL,
+            Role VARCHAR(20) NOT NULL,
+            Content LONGTEXT NOT NULL,
+            WidgetSpecJson LONGTEXT NULL,
+            CreatedAt DATETIME DEFAULT CURRENT_TIMESTAMP,
+            INDEX idx_conv (ConversationId)
+        ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+        CREATE TABLE IF NOT EXISTS UserDashboardWidgets (
+            Id INT AUTO_INCREMENT PRIMARY KEY,
+            UserId INT NOT NULL,
+            FactoryId INT NOT NULL,
+            Title VARCHAR(255) NOT NULL,
+            WidgetType VARCHAR(50) NOT NULL,
+            PromptQuery TEXT NULL,
+            WidgetSpecJson LONGTEXT NOT NULL,
+            SortOrder INT DEFAULT 0,
+            CreatedAt DATETIME DEFAULT CURRENT_TIMESTAMP,
+            INDEX idx_widget_user_factory (UserId, FactoryId)
+        ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;";
+
+            using var conn = new MySqlConnection(_connectionString);
+            conn.Open();
+            using var cmd = new MySqlCommand(sql, conn);
+            cmd.ExecuteNonQuery();
+        }
         public async Task<int> CreateConversationAsync(int userId, int companyId, int factoryId, string firstMessage)
         {
             string title = firstMessage.Length > 60 ? firstMessage[..57] + "..." : firstMessage;

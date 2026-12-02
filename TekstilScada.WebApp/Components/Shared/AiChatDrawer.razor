@@ -8,6 +8,8 @@
 @inject ILocalStorageService LocalStorage
 @inject ScadaDataService ScadaService
 @inject ISnackbar Snackbar
+@inject HttpClient Http
+
 <div class="d-flex flex-column pa-3" style="height: 100%;">
     <div class="d-flex justify-space-between align-center pb-2" style="border-bottom: 1px solid #e0e0e0;">
         <div class="d-flex align-center gap-2">
@@ -40,17 +42,20 @@
             <MudText Typo="Typo.body2" Color="Color.Secondary" Class="mb-2">
                 Aktif fabrika verileri hakkında soru sorabilir, karşılaştırmalı grafik veya tablo oluşturabilirsiniz:
             </MudText>
-            <div class="d-flex flex-column gap-2">
-                <MudButton Variant="Variant.Outlined" Size="Size.Small" OnClick="@(() => SendQuickPrompt("Çalışan makinelerin anlık durumunu özetle"))">
-                    Makinelerin anlık durumunu özetle
-                </MudButton>
-                <MudButton Variant="Variant.Outlined" Size="Size.Small" OnClick="@(() => SendQuickPrompt("Son 7 günün OEE verilerini makine bazlı çubuk grafik olarak göster"))">
-                    Son 7 gün OEE karşılaştırma grafiği
-                </MudButton>
-                <MudButton Variant="Variant.Outlined" Size="Size.Small" OnClick="@(() => SendQuickPrompt("En çok duruşa neden olan alarmları tablo olarak listele"))">
-                    En sık görülen alarmlar tablosu
-                </MudButton>
-            </div>
+           <div class="d-flex flex-column gap-2">
+    <MudButton Variant="Variant.Outlined" Size="Size.Small" OnClick="@(() => SendQuickPrompt("Çalışan makinelerin anlık durumunu özetle"))">
+        Makinelerin anlık durumunu özetle
+    </MudButton>
+    <MudButton Variant="Variant.Outlined" Size="Size.Small" OnClick="@(() => SendQuickPrompt("Son 7 günün Verimlilik ve Durum raporunu (AUTO, Duruş, Manuel) makine bazlı çubuk grafik olarak göster"))">
+        Son 7 gün Verimlilik ve Durum grafiği
+    </MudButton>
+    <MudButton Variant="Variant.Outlined" Size="Size.Small" OnClick="@(() => SendQuickPrompt("Son 7 günün Genel ve Manuel Tüketim raporunu (elektrik, su, buhar) karşılaştır"))">
+        Genel + Manuel Tüketim karşılaştırması
+    </MudButton>
+    <MudButton Variant="Variant.Outlined" Size="Size.Small" OnClick="@(() => SendQuickPrompt("En çok duruşa neden olan geçmiş alarmları tablo olarak listele"))">
+        En sık görülen alarmlar tablosu
+    </MudButton>
+</div>
         }
 
         @foreach (var msg in _messages)
@@ -178,7 +183,7 @@
             await SendMessageAsync();
     }
 
-    private async Task SendMessageAsync()
+   private async Task SendMessageAsync()
     {
         if (string.IsNullOrWhiteSpace(_inputText) || _isLoading) return;
 
@@ -217,7 +222,8 @@
             }
             else
             {
-                Snackbar.Add("AI yanıtı alınamadı.", Severity.Error);
+                var errText = await res.Content.ReadAsStringAsync();
+                Snackbar.Add($"AI yanıtı alınamadı ({(int)res.StatusCode}): {errText}", Severity.Error);
             }
         }
         catch (Exception ex)
@@ -242,10 +248,11 @@
             };
             await AttachAuthTokenAsync();
             var res = await Http.PostAsJsonAsync("api/aiassistant/pin-widget", req);
-            if (res.IsSuccessStatusCode)
+          if (res.IsSuccessStatusCode)
             {
-                Snackbar.Add("Kart kişisel Dashboard'unuza sabitlendi.", Severity.Success);
-                await OnWidgetPinned.InvokeAsync();
+            Snackbar.Add("Kart kişisel Dashboard'unuza sabitlendi.", Severity.Success);
+            ScadaService.NotifyAiWidgetsUpdated(); // Dashboard anında yenilenir
+            await OnWidgetPinned.InvokeAsync();
             }
         }
         catch

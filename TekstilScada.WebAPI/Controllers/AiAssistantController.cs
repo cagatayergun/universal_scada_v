@@ -27,7 +27,7 @@ namespace TekstilScada.WebAPI.Controllers
         {
             int userId = int.Parse(User.FindFirstValue(ClaimTypes.NameIdentifier) ?? "0");
             int companyId = int.Parse(User.FindFirstValue("CompanyId") ?? "0");
-            bool isSuperAdmin = User.IsInRole("SuperAdmin");
+            bool isSuperAdmin = User.IsInRole("SystemAdmin") || User.IsInRole("SuperAdmin");
             return (userId, companyId, isSuperAdmin);
         }
 
@@ -37,20 +37,30 @@ namespace TekstilScada.WebAPI.Controllers
             if (string.IsNullOrWhiteSpace(request.Message))
                 return BadRequest("Mesaj boş olamaz.");
 
+            if (request.FactoryId <= 0)
+                return BadRequest("Lütfen önce bir fabrika seçiniz.");
+
             var (userId, companyId, isSuperAdmin) = GetUserClaims();
+            if (userId <= 0)
+                return Unauthorized("Oturum bilgisi eksik. Lütfen çıkış yapıp tekrar giriş yapın.");
+
             if (!await _aiRepo.UserCanAccessFactoryAsync(userId, companyId, request.FactoryId, isSuperAdmin))
                 return Forbid();
 
             if (request.ConversationId.HasValue &&
                 !await _aiRepo.IsConversationOwnedByUserAsync(request.ConversationId.Value, userId))
-            {
                 return Forbid();
+
+            try
+            {
+                var response = await _orchestrator.ProcessUserQueryAsync(
+                    userId, companyId, request.UserLocale, request);
+                return Ok(response);
             }
-
-            var response = await _orchestrator.ProcessUserQueryAsync(
-                userId, companyId, request.UserLocale, request);
-
-            return Ok(response);
+            catch (Exception ex)
+            {
+                return StatusCode(500, new { message = $"AI Analiz Hatası: {ex.Message}" });
+            }
         }
 
         [HttpGet("conversations/{factoryId:int}")]
